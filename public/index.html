@@ -41,6 +41,20 @@
 </head>
 <body>
 <h1>🔥 난방 조절 <span class="muted" id="clock"></span></h1>
+
+<div class="card">
+  <div class="seg">
+    <button onclick="allOff()" style="background:#3a2230;border-color:#5a2d3d;color:#ffb3c6;font-weight:600;">🚪 전체 끄기</button>
+    <button onclick="allOn()" style="background:#1f3a2a;border-color:#2e5a40;color:#9be3b4;font-weight:600;">🏠 전체 데우기</button>
+  </div>
+  <label style="display:block;margin:12px 0 5px;font-size:13px;color:var(--mut);">데우기 온도 (귀가 전 미리)</label>
+  <div class="seg" id="warmSeg">
+    <button data-v="22">22도</button>
+    <button data-v="23" class="sel">23도</button>
+    <button data-v="24">24도</button>
+  </div>
+</div>
+
 <div id="zones"></div>
 
 <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
@@ -64,6 +78,7 @@
   <label>얼마나 가동?</label>
   <div class="seg" id="durSeg">
     <button data-v="10">10분</button>
+    <button data-v="15">15분</button>
     <button data-v="20" class="sel">20분</button>
     <button data-v="30">30분</button>
   </div>
@@ -178,6 +193,12 @@ $('#updBtn').onclick = async () => {
     setTimeout(async function wait(){ try{ await api('/api/version'); location.reload(); }catch{ setTimeout(wait,1500); } }, 3000);
   } catch { toast('연결 실패'); btn.textContent='업데이트 확인'; btn.disabled=false; }
 };
+// 빠른 동작 (외출/귀가)
+let warmTemp=23;
+seg('#warmSeg', v=>warmTemp=v);
+window.allOff=async()=>{ if(!confirm('모든 방 난방을 끌까요?'))return; toast('전체 끄는 중…'); await api('/api/all',{action:'off'}); toast('전체 껐어요'); setTimeout(load,2500); };
+window.allOn=async()=>{ toast(`전체 ${warmTemp}도로 데우는 중…`); await api('/api/all',{action:'on',temp:warmTemp}); toast(`전체 데우기 시작 (${warmTemp}도)`); setTimeout(load,2500); };
+
 // 알림 설정
 let notifyOn=false, thr=30;
 seg('#thrSeg', v=>{ thr=v; if(notifyOn) saveNotify(); });

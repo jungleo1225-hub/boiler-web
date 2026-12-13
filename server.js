@@ -185,6 +185,24 @@ const server = http.createServer(async (req, res) => {
       }
       return sendJson(res, 200, { ...sched, info: nextCycleInfo() });
     }
+    if (u.pathname === '/api/all' && req.method === 'POST') {
+      const { action, temp } = await readBody(req);
+      const rooms = (await commax.listBoilers()).filter((b) => b.order !== 0);
+      for (const b of rooms) {
+        if (action === 'on') {
+          const t = Math.max(10, Math.min(40, parseInt(temp, 10) || 23));
+          await commax.setBoiler(b, 'temp', t).catch(() => {});
+          await sleep(800);
+          await commax.setBoiler(b, 'power', true).catch(() => {});
+          log(`${b.zoneName} 전체데우기: ${t}℃ 켜짐`);
+        } else {
+          await commax.setBoiler(b, 'power', false).catch(() => {});
+          log(`${b.zoneName} 전체끄기`);
+        }
+        await sleep(300);
+      }
+      return sendJson(res, 200, { ok: true });
+    }
     if (u.pathname === '/api/notify') {
       if (req.method === 'POST') {
         const body = await readBody(req);
