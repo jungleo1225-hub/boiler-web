@@ -28,8 +28,10 @@ function log(...a) { console.log(new Date().toLocaleString('ko-KR'), ...a); }
 
 // ---- scheduler engine ----
 let tickTimer = null;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// 가동 시작: 각 방 현재 온도를 읽어 +offset 도로 올려 보일러가 실제로 돌게 하고 전원 ON.
+// 가동 시작: 각 방 현재 온도를 읽어 +offset 도로 올려 보일러가 실제로 돌게 함.
+// 온도를 올리면 전원이 자동으로 켜지지만, 확실히 하려고 전원 ON도 보냄 (마지막 동작=켜짐).
 // 원래 설정온도는 savedTemps에 기억해 두었다가 끌 때 복원.
 async function runOn(orders, offset) {
   const all = await commax.listBoilers().catch(() => []);
@@ -39,22 +41,23 @@ async function runOn(orders, offset) {
     sched.savedTemps[o] = b.requested; // 원래 설정온도 기억
     const target = Math.max(10, Math.min(40, b.current + offset));
     await commax.setBoiler(b, 'temp', target).catch(() => {});
+    await sleep(800);
     await commax.setBoiler(b, 'power', true).catch(() => {});
     log(`방 ${o} 가동 시작: 현재 ${b.current}℃ → 설정 ${target}℃, 전원 ON`);
   }
   saveSched();
 }
 
-// 가동 종료: 전원 OFF 후 원래 설정온도로 복원.
+// 가동 종료: 온도를 먼저 복원한 뒤 전원 OFF (온도 설정이 전원을 켜므로 전원 끄기를 마지막에).
 async function runOff(orders) {
   const all = await commax.listBoilers().catch(() => []);
   for (const o of orders) {
     const b = all.find((x) => x.order === o);
     if (!b) continue;
-    await commax.setBoiler(b, 'power', false).catch(() => {});
     const orig = sched.savedTemps[o];
-    if (orig != null) await commax.setBoiler(b, 'temp', parseInt(orig, 10)).catch(() => {});
-    log(`방 ${o} 가동 종료: 전원 OFF, 설정온도 ${orig}℃ 복원`);
+    if (orig != null) { await commax.setBoiler(b, 'temp', parseInt(orig, 10)).catch(() => {}); await sleep(800); }
+    await commax.setBoiler(b, 'power', false).catch(() => {});
+    log(`방 ${o} 가동 종료: 설정온도 ${orig}℃ 복원 후 전원 OFF`);
   }
 }
 
