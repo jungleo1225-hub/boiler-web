@@ -162,12 +162,19 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === '/api/schedule') {
       if (req.method === 'POST') {
         const body = await readBody(req);
-        sched.enabled = !!body.enabled;
+        // 끄기 직전에 가동 중이었다면, 그 방들을 끄고 원래온도 복원
+        const wasRunning = sched.enabled && sched.phase === 'running';
+        const prevOrders = sched.orders.slice();
+        const nextEnabled = !!body.enabled;
         sched.intervalMin = Math.max(5, parseInt(body.intervalMin, 10) || 240);
         sched.durationMin = Math.max(1, parseInt(body.durationMin, 10) || 20);
         sched.offset = Math.max(0, Math.min(5, parseInt(body.offset, 10) ?? 2));
         sched.orders = Array.isArray(body.orders) ? body.orders.map(Number) : [];
-        sched.anchor = sched.enabled ? Date.now() : 0;
+        if (!nextEnabled && wasRunning) {
+          await runOff(prevOrders); // 진행 중이던 가동 종료 + 복원 (savedTemps 사용)
+        }
+        sched.enabled = nextEnabled;
+        sched.anchor = nextEnabled ? Date.now() : 0;
         sched.phase = 'idle';
         sched.savedTemps = {};
         saveSched();
