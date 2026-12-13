@@ -1,0 +1,8 @@
+{
+  "proxyHost": "단지서버_공인IP",
+  "proxyPort": 30128,
+  "targetUrl": "http://집_기기서버IP:29700",
+  "proxyHeader": "단지서버_공인IP",
+  "proxyAuthorization": "Basic xxxxxxxx",
+  "zoneNames": { "1": "거실", "2": "안방", "3": "놀이방", "4": "이준방" }
+}

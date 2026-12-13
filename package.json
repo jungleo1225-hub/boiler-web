@@ -1,0 +1,10 @@
+{
+  "name": "commax-boiler-web",
+  "version": "1.0.0",
+  "description": "코맥스 난방 제어 웹앱 (반복 예약 포함)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "list": "node commax.js list"
+  }
+}

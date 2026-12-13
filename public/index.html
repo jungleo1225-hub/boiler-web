@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+<title>난방 조절</title>
+<style>
+  :root { --bg:#0f1420; --card:#1a2235; --line:#2a3550; --txt:#eaf0ff; --mut:#8a97b5; --on:#2d8cff; --warn:#ff7a59; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--txt); font-family:-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif; padding:16px 14px 40px; }
+  h1 { font-size:20px; margin:4px 0 16px; }
+  .muted { color:var(--mut); font-size:13px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:12px; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .zone { font-size:17px; font-weight:600; }
+  .temp { font-size:13px; color:var(--mut); margin-top:3px; }
+  .big { font-size:30px; font-weight:700; min-width:64px; text-align:center; }
+  .big small { font-size:14px; color:var(--mut); font-weight:400; }
+  button { font:inherit; color:var(--txt); background:#26324c; border:1px solid var(--line); border-radius:12px; padding:10px 14px; cursor:pointer; }
+  button:active { transform:scale(.96); }
+  .circle { width:46px; height:46px; border-radius:50%; font-size:22px; padding:0; }
+  .pow { border-radius:999px; padding:8px 16px; font-weight:600; }
+  .pow.on { background:var(--on); border-color:var(--on); }
+  .pow.off { background:#3a2230; border-color:#5a2d3d; color:#ffb3c6; }
+  .ctrls { display:flex; align-items:center; gap:10px; margin-top:14px; }
+  .sched label { display:block; margin:12px 0 5px; font-size:14px; color:var(--mut); }
+  .sched input[type=number]{ width:90px; }
+  input { background:#121a2b; color:var(--txt); border:1px solid var(--line); border-radius:10px; padding:9px 11px; font:inherit; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { padding:8px 13px; border-radius:999px; border:1px solid var(--line); background:#121a2b; }
+  .chip.sel { background:var(--on); border-color:var(--on); }
+  .save { width:100%; margin-top:16px; padding:14px; font-size:16px; font-weight:700; background:var(--on); border-color:var(--on); }
+  .status { font-size:14px; padding:10px 12px; border-radius:10px; background:#121a2b; border:1px solid var(--line); margin-top:10px; }
+  .status b { color:var(--on); }
+  .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#000d; padding:10px 18px; border-radius:999px; opacity:0; transition:.3s; pointer-events:none; }
+  .toast.show { opacity:1; }
+  .seg { display:flex; gap:8px; }
+  .seg button { flex:1; }
+  .seg button.sel { background:var(--on); border-color:var(--on); }
+</style>
+</head>
+<body>
+<h1>🔥 난방 조절 <span class="muted" id="clock"></span></h1>
+<div id="zones"></div>
+
+<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+  <div><div class="zone" style="font-size:15px;">앱 업데이트</div>
+    <div class="muted" id="ver">버전 확인중…</div></div>
+  <button id="updBtn" class="pow" style="background:#1f3a2a;border-color:#2e5a40;color:#9be3b4;">업데이트 확인</button>
+</div>
+
+<div class="card sched">
+  <div class="zone">⏱ 반복 예약</div>
+  <div class="muted">설정한 간격마다 자동으로 켜고, 지정한 시간이 지나면 끕니다.</div>
+
+  <label>몇 시간마다?</label>
+  <div class="seg" id="intervalSeg">
+    <button data-v="120">2시간</button>
+    <button data-v="180">3시간</button>
+    <button data-v="240" class="sel">4시간</button>
+    <button data-v="360">6시간</button>
+  </div>
+
+  <label>얼마나 가동?</label>
+  <div class="seg" id="durSeg">
+    <button data-v="10">10분</button>
+    <button data-v="20" class="sel">20분</button>
+    <button data-v="30">30분</button>
+  </div>
+
+  <label>현재 온도보다 몇 도 높게? <span class="muted">(보일러가 실제로 돌도록)</span></label>
+  <div class="seg" id="offsetSeg">
+    <button data-v="1">+1도</button>
+    <button data-v="2" class="sel">+2도</button>
+    <button data-v="3">+3도</button>
+  </div>
+
+  <label>어떤 방?</label>
+  <div class="chips" id="schedZones"></div>
+
+  <button class="save" id="saveBtn">예약 저장하고 켜기</button>
+  <button class="save" id="stopBtn" style="background:#3a2230;border-color:#5a2d3d;color:#ffb3c6;display:none;">예약 끄기</button>
+  <div class="status" id="schedStatus" style="display:none;"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let zones = [], sel = new Set(), interval = 240, dur = 20, offset = 2;
+
+const $ = (s) => document.querySelector(s);
+const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'), 1600); };
+const api = (p, body) => fetch(p, body ? { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) } : {}).then(r=>r.json());
+
+function zoneCard(z) {
+  return `<div class="card" data-order="${z.order}">
+    <div class="row">
+      <div><div class="zone">${z.zoneName}</div>
+        <div class="temp">현재 ${z.current}℃ · 설정 ${z.requested}℃</div></div>
+      <button class="pow ${z.power}" onclick="togglePower(${z.order}, ${z.power==='on'})">${z.power==='on'?'켜짐':'꺼짐'}</button>
+    </div>
+    <div class="ctrls">
+      <button class="circle" onclick="bump(${z.order}, -1)">−</button>
+      <div class="big">${z.requested}<small>℃</small></div>
+      <button class="circle" onclick="bump(${z.order}, 1)">＋</button>
+    </div>
+  </div>`;
+}
+
+async function load() {
+  zones = await api('/api/boilers');
+  $('#zones').innerHTML = zones.map(zoneCard).join('');
+  $('#schedZones').innerHTML = zones.map(z=>`<div class="chip ${sel.has(z.order)?'sel':''}" onclick="toggleSel(${z.order})">${z.zoneName}</div>`).join('');
+}
+
+window.togglePower = async (order, isOn) => { toast('전송중…'); await api('/api/power', { order, on:!isOn }); setTimeout(load, 1200); };
+window.bump = async (order, d) => {
+  const z = zones.find(x=>x.order===order); if(!z) return;
+  z.requested = Math.max(10, Math.min(40, z.requested + d));
+  $(`.card[data-order="${order}"] .big`).innerHTML = z.requested + '<small>℃</small>';
+  clearTimeout(z._t); z._t = setTimeout(async()=>{ await api('/api/temp',{order, temp:z.requested}); toast(z.zoneName+' '+z.requested+'℃'); setTimeout(load,1000); }, 700);
+};
+window.toggleSel = (order) => { sel.has(order)?sel.delete(order):sel.add(order); $('#schedZones').querySelectorAll('.chip').forEach((c,i)=>c.classList.toggle('sel', sel.has(zones[i].order))); };
+
+function seg(id, set) { $(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{ $(id).querySelectorAll('button').forEach(x=>x.classList.remove('sel')); b.classList.add('sel'); set(+b.dataset.v); }); }
+seg('#intervalSeg', v=>interval=v); seg('#durSeg', v=>dur=v); seg('#offsetSeg', v=>offset=v);
+
+async function loadSched() {
+  const s = await api('/api/schedule');
+  interval=s.intervalMin; dur=s.durationMin; offset=(s.offset==null?2:s.offset); sel=new Set(s.orders||[]);
+  $('#intervalSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===interval));
+  $('#durSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===dur));
+  $('#offsetSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===offset));
+  renderSchedStatus(s);
+  await load();
+}
+function renderSchedStatus(s) {
+  $('#stopBtn').style.display = s.enabled ? 'block':'none';
+  const el=$('#schedStatus');
+  if (s.enabled && s.info) {
+    el.style.display='block';
+    el.innerHTML = s.info.running
+      ? `🔥 <b>지금 가동중</b> · ${s.info.remainMin}분 후 꺼짐`
+      : `⏸ 대기중 · <b>${s.info.remainMin}분</b> 후 다음 가동`;
+  } else el.style.display='none';
+}
+
+$('#saveBtn').onclick = async () => {
+  if (!sel.size) return toast('방을 하나 이상 선택하세요');
+  const s = await api('/api/schedule', { enabled:true, intervalMin:interval, durationMin:dur, offset, orders:[...sel] });
+  renderSchedStatus(s); toast('예약 시작! 바로 가동됩니다'); setTimeout(load, 2500);
+};
+$('#stopBtn').onclick = async () => { const s=await api('/api/schedule',{enabled:false,intervalMin:interval,durationMin:dur,offset,orders:[...sel]}); renderSchedStatus(s); toast('예약 꺼짐'); setTimeout(load, 2000); };
+
+async function loadVer(){ try{ const v=await api('/api/version'); $('#ver').textContent='버전 '+v.version; }catch{ $('#ver').textContent='버전 정보 없음'; } }
+$('#updBtn').onclick = async () => {
+  const btn=$('#updBtn'); btn.textContent='확인중…'; btn.disabled=true;
+  try {
+    const r = await fetch('/api/update',{method:'POST'}).then(x=>x.json());
+    if (!r.ok) { toast('업데이트 실패'); btn.textContent='업데이트 확인'; btn.disabled=false; return; }
+    if (!r.changed) { toast('이미 최신이에요'); btn.textContent='업데이트 확인'; btn.disabled=false; return; }
+    toast('업데이트 적용! 재시작중…'); btn.textContent='재시작중…';
+    setTimeout(async function wait(){ try{ await api('/api/version'); location.reload(); }catch{ setTimeout(wait,1500); } }, 3000);
+  } catch { toast('연결 실패'); btn.textContent='업데이트 확인'; btn.disabled=false; }
+};
+loadVer();
+setInterval(()=>{ $('#clock').textContent=new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}); }, 1000);
+loadSched();
+setInterval(async()=>{ renderSchedStatus(await api('/api/schedule')); }, 30000);
+setInterval(load, 60000);
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+# 접속정보/상태 - 폰에만 두고 GitHub에는 올리지 않음
+config.json
+schedule.json
+
+# 로그/의존성
+*.log
+srv.err
+srv.out
+node_modules/

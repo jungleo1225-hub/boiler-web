@@ -1,0 +1,177 @@
+// Commax 난방 web app: serves UI + API, runs the repeat scheduler server-side.
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { execFile } = require('child_process');
+const commax = require('./commax');
+
+const PORT = process.env.PORT || 8787;
+const SCHED_FILE = path.join(__dirname, 'schedule.json');
+
+// ---- schedule state (persisted) ----
+// { enabled, intervalMin, durationMin, orders:[...], anchor: epoch ms of cycle start, phase:'idle'|'running' }
+let sched = loadSched();
+function loadSched() {
+  try {
+    const s = JSON.parse(fs.readFileSync(SCHED_FILE, 'utf8'));
+    if (s.offset == null) s.offset = 2;
+    if (!s.savedTemps) s.savedTemps = {};
+    return s;
+  } catch {
+    return { enabled: false, intervalMin: 240, durationMin: 20, offset: 2, orders: [], anchor: 0, phase: 'idle', savedTemps: {} };
+  }
+}
+function saveSched() { fs.writeFileSync(SCHED_FILE, JSON.stringify(sched, null, 2)); }
+
+function log(...a) { console.log(new Date().toLocaleString('ko-KR'), ...a); }
+
+// ---- scheduler engine ----
+let tickTimer = null;
+
+// 가동 시작: 각 방 현재 온도를 읽어 +offset 도로 올려 보일러가 실제로 돌게 하고 전원 ON.
+// 원래 설정온도는 savedTemps에 기억해 두었다가 끌 때 복원.
+async function runOn(orders, offset) {
+  const all = await commax.listBoilers().catch(() => []);
+  for (const o of orders) {
+    const b = all.find((x) => x.order === o);
+    if (!b) continue;
+    sched.savedTemps[o] = b.requested; // 원래 설정온도 기억
+    const target = Math.max(10, Math.min(40, b.current + offset));
+    await commax.setBoiler(b, 'temp', target).catch(() => {});
+    await commax.setBoiler(b, 'power', true).catch(() => {});
+    log(`방 ${o} 가동 시작: 현재 ${b.current}℃ → 설정 ${target}℃, 전원 ON`);
+  }
+  saveSched();
+}
+
+// 가동 종료: 전원 OFF 후 원래 설정온도로 복원.
+async function runOff(orders) {
+  const all = await commax.listBoilers().catch(() => []);
+  for (const o of orders) {
+    const b = all.find((x) => x.order === o);
+    if (!b) continue;
+    await commax.setBoiler(b, 'power', false).catch(() => {});
+    const orig = sched.savedTemps[o];
+    if (orig != null) await commax.setBoiler(b, 'temp', parseInt(orig, 10)).catch(() => {});
+    log(`방 ${o} 가동 종료: 전원 OFF, 설정온도 ${orig}℃ 복원`);
+  }
+}
+
+async function tick() {
+  if (!sched.enabled || !sched.orders.length) { sched.phase = 'idle'; return; }
+  const now = Date.now();
+  const cycle = sched.intervalMin * 60000;
+  const dur = sched.durationMin * 60000;
+  if (!sched.anchor) sched.anchor = now;
+  const into = (now - sched.anchor) % cycle; // ms into current cycle
+  const shouldRun = into < dur;
+  const wantPhase = shouldRun ? 'running' : 'idle';
+  if (wantPhase !== sched.phase) {
+    sched.phase = wantPhase;
+    saveSched();
+    if (shouldRun) await runOn(sched.orders, sched.offset);
+    else await runOff(sched.orders);
+  }
+}
+function startEngine() {
+  if (tickTimer) clearInterval(tickTimer);
+  tickTimer = setInterval(() => tick().catch((e) => log('tick err', e.message)), 15000);
+  tick().catch(() => {});
+}
+
+// ---- tiny HTTP helpers ----
+function sendJson(res, code, obj) {
+  const s = JSON.stringify(obj);
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(s) });
+  res.end(s);
+}
+function readBody(req) {
+  return new Promise((resolve) => {
+    let d = '';
+    req.on('data', (c) => (d += c));
+    req.on('end', () => { try { resolve(d ? JSON.parse(d) : {}); } catch { resolve({}); } });
+  });
+}
+
+function nextCycleInfo() {
+  if (!sched.enabled || !sched.anchor) return null;
+  const cycle = sched.intervalMin * 60000;
+  const dur = sched.durationMin * 60000;
+  const into = (Date.now() - sched.anchor) % cycle;
+  if (into < dur) return { running: true, remainMin: Math.max(1, Math.ceil((dur - into) / 60000)) };
+  return { running: false, remainMin: Math.max(1, Math.ceil((cycle - into) / 60000)) };
+}
+
+const server = http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://x');
+  try {
+    if (u.pathname === '/api/boilers') {
+      const bs = (await commax.listBoilers()).filter((b) => b.order !== 0);
+      return sendJson(res, 200, bs);
+    }
+    if (u.pathname === '/api/power' && req.method === 'POST') {
+      const { order, on } = await readBody(req);
+      const all = await commax.listBoilers();
+      const b = all.find((x) => x.order === order);
+      if (!b) return sendJson(res, 404, { error: 'no zone' });
+      const ok = await commax.setBoiler(b, 'power', !!on);
+      return sendJson(res, 200, { ok });
+    }
+    if (u.pathname === '/api/temp' && req.method === 'POST') {
+      const { order, temp } = await readBody(req);
+      const all = await commax.listBoilers();
+      const b = all.find((x) => x.order === order);
+      if (!b) return sendJson(res, 404, { error: 'no zone' });
+      const t = Math.max(10, Math.min(40, parseInt(temp, 10)));
+      const ok = await commax.setBoiler(b, 'temp', t);
+      return sendJson(res, 200, { ok, temp: t });
+    }
+    if (u.pathname === '/api/schedule') {
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        sched.enabled = !!body.enabled;
+        sched.intervalMin = Math.max(5, parseInt(body.intervalMin, 10) || 240);
+        sched.durationMin = Math.max(1, parseInt(body.durationMin, 10) || 20);
+        sched.offset = Math.max(0, Math.min(5, parseInt(body.offset, 10) ?? 2));
+        sched.orders = Array.isArray(body.orders) ? body.orders.map(Number) : [];
+        sched.anchor = sched.enabled ? Date.now() : 0;
+        sched.phase = 'idle';
+        sched.savedTemps = {};
+        saveSched();
+        startEngine();
+      }
+      return sendJson(res, 200, { ...sched, info: nextCycleInfo() });
+    }
+    if (u.pathname === '/api/version') {
+      return execFile('git', ['-C', __dirname, 'log', '-1', '--format=%h %cd', '--date=format:%m/%d %H:%M'], (e, out) => {
+        sendJson(res, 200, { version: e ? 'unknown' : out.trim() });
+      });
+    }
+    if (u.pathname === '/api/update' && req.method === 'POST') {
+      return execFile('git', ['-C', __dirname, 'pull', '--ff-only'], { timeout: 30000 }, (e, out, err) => {
+        const log = (out || '') + (err || '');
+        if (e) return sendJson(res, 200, { ok: false, log: log || e.message });
+        const changed = !/Already up to date|이미 업데이트|최신/i.test(log);
+        sendJson(res, 200, { ok: true, changed, log });
+        if (changed) { log && console.log('업데이트 적용, 재시작합니다…'); setTimeout(() => process.exit(0), 600); }
+      });
+    }
+    // static files
+    let f = u.pathname === '/' ? '/index.html' : u.pathname;
+    const fp = path.join(__dirname, 'public', path.normalize(f).replace(/^(\.\.[\/\\])+/, ''));
+    if (fs.existsSync(fp) && fs.statSync(fp).isFile()) {
+      const ext = path.extname(fp);
+      const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' }[ext] || 'application/octet-stream';
+      res.writeHead(200, { 'Content-Type': mime });
+      return fs.createReadStream(fp).pipe(res);
+    }
+    res.writeHead(404); res.end('not found');
+  } catch (e) {
+    sendJson(res, 500, { error: e.message });
+  }
+});
+
+server.listen(PORT, () => {
+  log(`난방 웹앱 실행: http://localhost:${PORT}`);
+  startEngine();
+});
