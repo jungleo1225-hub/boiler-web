@@ -2,9 +2,10 @@
 # 코맥스 난방 웹앱 - Termux 설치 스크립트
 # 폰 Termux에서 한 줄씩 또는 bash termux-install.sh 로 실행
 set -e
-echo "== 1) nodejs 설치 =="
+echo "== 1) nodejs + 알림(termux-api) 설치 =="
 pkg update -y
-pkg install -y nodejs
+pkg install -y nodejs termux-api
+echo "   (알림을 받으려면 플레이스토어/F-Droid에서 'Termux:API' 앱도 설치하세요)"
 
 echo "== 2) 앱 파일 복사 (공유저장소 Download에서) =="
 SRC="$HOME/storage/shared/Download/boiler-web"

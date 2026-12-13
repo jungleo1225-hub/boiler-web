@@ -16,9 +16,10 @@ function loadSched() {
     const s = JSON.parse(fs.readFileSync(SCHED_FILE, 'utf8'));
     if (s.offset == null) s.offset = 2;
     if (!s.savedTemps) s.savedTemps = {};
+    if (!s.notify) s.notify = { enabled: false, thresholdMin: 30, repeatMin: 30 };
     return s;
   } catch {
-    return { enabled: false, intervalMin: 240, durationMin: 20, offset: 2, orders: [], anchor: 0, phase: 'idle', savedTemps: {} };
+    return { enabled: false, intervalMin: 240, durationMin: 20, offset: 2, orders: [], anchor: 0, phase: 'idle', savedTemps: {}, notify: { enabled: false, thresholdMin: 30, repeatMin: 30 } };
   }
 }
 function saveSched() { fs.writeFileSync(SCHED_FILE, JSON.stringify(sched, null, 2)); }
@@ -77,6 +78,38 @@ function startEngine() {
   if (tickTimer) clearInterval(tickTimer);
   tickTimer = setInterval(() => tick().catch((e) => log('tick err', e.message)), 15000);
   tick().catch(() => {});
+}
+
+// ---- 수동 가동 깜빡 알림 (Termux:API) ----
+const onSince = {};     // order -> 켜진 것을 처음 본 시각
+const lastNotify = {};  // order -> 마지막 알림 시각
+let notifyWarned = false;
+function sendNotification(title, content) {
+  execFile('termux-notification', ['--title', title, '--content', content, '--id', 'boiler-on', '--priority', 'high'], (e) => {
+    if (e && !notifyWarned) { notifyWarned = true; log('알림 실패: Termux:API가 필요합니다 (pkg install termux-api + Termux:API 앱).'); }
+  });
+}
+async function monitor() {
+  if (!sched.notify || !sched.notify.enabled) return;
+  const all = await commax.listBoilers().catch(() => []);
+  const now = Date.now();
+  const thr = sched.notify.thresholdMin, rep = sched.notify.repeatMin;
+  for (const b of all) {
+    if (b.order === 0) continue;
+    const scheduledNow = sched.enabled && sched.phase === 'running' && sched.orders.includes(b.order);
+    if (b.power === 'on' && !scheduledNow) {
+      if (!onSince[b.order]) onSince[b.order] = now;
+      const mins = (now - onSince[b.order]) / 60000;
+      if (mins >= thr && (!lastNotify[b.order] || (now - lastNotify[b.order]) / 60000 >= rep)) {
+        lastNotify[b.order] = now;
+        sendNotification('🔥 보일러 켜짐', `${b.zoneName} 보일러가 ${Math.floor(mins)}분째 켜져 있어요. 끄는 걸 잊으셨나요?`);
+        log(`알림: ${b.zoneName} ${Math.floor(mins)}분째 가동중`);
+      }
+    } else {
+      delete onSince[b.order];
+      delete lastNotify[b.order];
+    }
+  }
 }
 
 // ---- tiny HTTP helpers ----
@@ -142,6 +175,17 @@ const server = http.createServer(async (req, res) => {
       }
       return sendJson(res, 200, { ...sched, info: nextCycleInfo() });
     }
+    if (u.pathname === '/api/notify') {
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        sched.notify.enabled = !!body.enabled;
+        sched.notify.thresholdMin = Math.max(5, parseInt(body.thresholdMin, 10) || 30);
+        sched.notify.repeatMin = Math.max(5, parseInt(body.repeatMin, 10) || 30);
+        saveSched();
+        monitor().catch(() => {});
+      }
+      return sendJson(res, 200, sched.notify);
+    }
     if (u.pathname === '/api/version') {
       return execFile('git', ['-C', __dirname, 'log', '-1', '--format=%h %cd', '--date=format:%m/%d %H:%M'], (e, out) => {
         sendJson(res, 200, { version: e ? 'unknown' : out.trim() });
@@ -174,4 +218,5 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   log(`난방 웹앱 실행: http://localhost:${PORT}`);
   startEngine();
+  setInterval(() => monitor().catch((e) => log('monitor err', e.message)), 120000); // 2분마다 감시
 });

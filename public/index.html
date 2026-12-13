@@ -83,6 +83,21 @@
   <div class="status" id="schedStatus" style="display:none;"></div>
 </div>
 
+<div class="card sched">
+  <div class="row">
+    <div class="zone">🔔 깜빡 알림</div>
+    <button id="notifyToggle" class="pow off">꺼짐</button>
+  </div>
+  <div class="muted">수동으로 켠 보일러가 오래 켜져 있으면 폰 알림으로 알려줘요.</div>
+  <label>몇 분 넘게 켜져 있으면?</label>
+  <div class="seg" id="thrSeg">
+    <button data-v="30" class="sel">30분</button>
+    <button data-v="60">1시간</button>
+    <button data-v="90">1시간 반</button>
+  </div>
+  <div class="status" id="notifyHint" style="display:none;">⚠️ 알림을 받으려면 폰에 <b>Termux:API</b> 앱 설치 + <b>pkg install termux-api</b> 가 필요해요.</div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -163,6 +178,19 @@ $('#updBtn').onclick = async () => {
     setTimeout(async function wait(){ try{ await api('/api/version'); location.reload(); }catch{ setTimeout(wait,1500); } }, 3000);
   } catch { toast('연결 실패'); btn.textContent='업데이트 확인'; btn.disabled=false; }
 };
+// 알림 설정
+let notifyOn=false, thr=30;
+seg('#thrSeg', v=>{ thr=v; if(notifyOn) saveNotify(); });
+async function saveNotify(){ const s=await api('/api/notify',{enabled:notifyOn, thresholdMin:thr, repeatMin:30}); renderNotify(s); }
+function renderNotify(s){
+  notifyOn=s.enabled; thr=s.thresholdMin;
+  const b=$('#notifyToggle'); b.textContent=notifyOn?'켜짐':'꺼짐'; b.className='pow '+(notifyOn?'on':'off');
+  $('#thrSeg').querySelectorAll('button').forEach(x=>x.classList.toggle('sel',+x.dataset.v===thr));
+  $('#notifyHint').style.display=notifyOn?'block':'none';
+}
+$('#notifyToggle').onclick=async()=>{ notifyOn=!notifyOn; await saveNotify(); toast(notifyOn?'알림 켜짐':'알림 꺼짐'); };
+api('/api/notify').then(renderNotify);
+
 loadVer();
 setInterval(()=>{ $('#clock').textContent=new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}); }, 1000);
 loadSched();
