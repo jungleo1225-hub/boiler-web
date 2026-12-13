@@ -67,7 +67,7 @@
 
 <div class="card sched">
   <div class="zone">⏱ 반복 예약</div>
-  <div class="muted">설정한 간격마다 자동으로 켜고, 지정한 시간이 지나면 끕니다.</div>
+  <div class="muted">설정한 간격마다 데우고, 쉬는 동안엔 전원은 켠 채 온도만 2도 낮춥니다. (한파 동파 방지)</div>
 
   <label>몇 시간마다?</label>
   <div class="seg" id="intervalSeg">
@@ -187,8 +187,8 @@ function renderSchedStatus(s) {
   if (s.enabled && s.info) {
     el.style.display='block';
     el.innerHTML = s.info.running
-      ? `🔥 <b>지금 가동중</b> · ${s.info.remainMin}분 후 꺼짐`
-      : `⏸ 대기중 · <b>${s.info.remainMin}분</b> 후 다음 가동`;
+      ? `🔥 <b>지금 가동중</b> · ${s.info.remainMin}분 후 온도↓`
+      : `🌡 쉬는중(저온 유지) · <b>${s.info.remainMin}분</b> 후 다음 가동`;
   } else el.style.display='none';
 }
 

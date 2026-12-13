@@ -33,13 +33,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // 가동 시작: 각 방 현재 온도를 읽어 +offset 도로 올려 보일러가 실제로 돌게 함.
 // 온도를 올리면 전원이 자동으로 켜지지만, 확실히 하려고 전원 ON도 보냄 (마지막 동작=켜짐).
-// 원래 설정온도는 savedTemps에 기억해 두었다가 끌 때 복원.
 async function runOn(orders, offset) {
   const all = await commax.listBoilers().catch(() => []);
   for (const o of orders) {
     const b = all.find((x) => x.order === o);
     if (!b) continue;
-    sched.savedTemps[o] = b.requested; // 원래 설정온도 기억
     const target = Math.max(10, Math.min(40, b.current + offset));
     await commax.setBoiler(b, 'temp', target).catch(() => {});
     await sleep(800);
@@ -49,16 +47,19 @@ async function runOn(orders, offset) {
   saveSched();
 }
 
-// 가동 종료: 온도를 먼저 복원한 뒤 전원 OFF (온도 설정이 전원을 켜므로 전원 끄기를 마지막에).
+// 가동 종료(쉬는 구간): 전원은 끄지 않고 현재보다 2도 낮게 설정 → 보일러는 안 돌지만
+// 전원이 켜져 있어 한파 때 동파 방지. (전원 OFF는 수도관 동결 위험이 있어 피함)
+const IDLE_DROP = 2;
 async function runOff(orders) {
   const all = await commax.listBoilers().catch(() => []);
   for (const o of orders) {
     const b = all.find((x) => x.order === o);
     if (!b) continue;
-    const orig = sched.savedTemps[o];
-    if (orig != null) { await commax.setBoiler(b, 'temp', parseInt(orig, 10)).catch(() => {}); await sleep(800); }
-    await commax.setBoiler(b, 'power', false).catch(() => {});
-    log(`방 ${o} 가동 종료: 설정온도 ${orig}℃ 복원 후 전원 OFF`);
+    const target = Math.max(10, Math.min(40, b.current - IDLE_DROP));
+    await commax.setBoiler(b, 'temp', target).catch(() => {});
+    await sleep(300);
+    await commax.setBoiler(b, 'power', true).catch(() => {}); // 전원 유지(동파 방지)
+    log(`방 ${o} 쉬는 구간: 현재 ${b.current}℃ → 설정 ${target}℃, 전원 유지`);
   }
 }
 
