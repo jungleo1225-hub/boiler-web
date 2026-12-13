@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
-const t = new URL(cfg.targetUrl); // e.g. http://10.3.23.61:29700
+const t = new URL(cfg.targetUrl); // 집 기기서버 주소 (config.json에서 읽음)
 
 const ENV_OPEN =
   '<?xml version="1.0" encoding="UTF-8"?>' +
