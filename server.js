@@ -17,9 +17,10 @@ function loadSched() {
     if (s.offset == null) s.offset = 2;
     if (!s.savedTemps) s.savedTemps = {};
     if (!s.notify) s.notify = { enabled: false, thresholdMin: 30, repeatMin: 30 };
+    if (!s.autoStop) s.autoStop = { enabled: false, hour: 7 };
     return s;
   } catch {
-    return { enabled: false, intervalMin: 240, durationMin: 20, offset: 2, orders: [], anchor: 0, phase: 'idle', savedTemps: {}, notify: { enabled: false, thresholdMin: 30, repeatMin: 30 } };
+    return { enabled: false, intervalMin: 240, durationMin: 20, offset: 2, orders: [], anchor: 0, phase: 'idle', savedTemps: {}, notify: { enabled: false, thresholdMin: 30, repeatMin: 30 }, autoStop: { enabled: false, hour: 7 } };
   }
 }
 function saveSched() { fs.writeFileSync(SCHED_FILE, JSON.stringify(sched, null, 2)); }
@@ -62,6 +63,22 @@ async function runOff(orders) {
 }
 
 async function tick() {
+  // 아침 자동 종료: 밤에 켠 예약을 정한 아침 시각에 자동으로 끔
+  if (sched.enabled && sched.autoStop && sched.autoStop.enabled && sched.anchor) {
+    const d = new Date();
+    const target = new Date(d); target.setHours(sched.autoStop.hour, 0, 0, 0);
+    const tt = target.getTime();
+    if (sched.anchor < tt && d.getTime() >= tt && d.getTime() < tt + 2 * 3600000) {
+      const prevOrders = sched.orders.slice();
+      const wasRunning = sched.phase === 'running';
+      sched.enabled = false; sched.anchor = 0; sched.phase = 'idle';
+      saveSched();
+      if (wasRunning) await runOff(prevOrders);
+      sched.savedTemps = {}; saveSched();
+      log(`아침 ${sched.autoStop.hour}시 자동 종료`);
+      return;
+    }
+  }
   if (!sched.enabled || !sched.orders.length) { sched.phase = 'idle'; return; }
   const now = Date.now();
   const cycle = sched.intervalMin * 60000;
@@ -172,6 +189,7 @@ const server = http.createServer(async (req, res) => {
         sched.intervalMin = Math.max(5, parseInt(body.intervalMin, 10) || 240);
         sched.durationMin = Math.max(1, parseInt(body.durationMin, 10) || 20);
         sched.offset = Math.max(0, Math.min(5, parseInt(body.offset, 10) ?? 2));
+        sched.autoStop = { enabled: !!body.autoStopEnabled, hour: Math.max(0, Math.min(23, parseInt(body.autoStopHour, 10) ?? 7)) };
         sched.orders = Array.isArray(body.orders) ? body.orders.map(Number) : [];
         if (!nextEnabled && wasRunning) {
           await runOff(prevOrders); // 진행 중이던 가동 종료 + 복원 (savedTemps 사용)

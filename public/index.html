@@ -92,6 +92,17 @@
     <button data-v="3">+3도</button>
   </div>
 
+  <div class="row" style="margin:14px 0 0;">
+    <label style="margin:0;">🌅 아침 자동 종료</label>
+    <button id="autoStopToggle" class="pow off" style="padding:6px 14px;">꺼짐</button>
+  </div>
+  <div class="seg" id="autoStopSeg" style="margin-top:8px;">
+    <button data-v="6">6시</button>
+    <button data-v="7" class="sel">7시</button>
+    <button data-v="8">8시</button>
+    <button data-v="9">9시</button>
+  </div>
+
   <label>어떤 방?</label>
   <div class="chips" id="schedZones"></div>
 
@@ -118,7 +129,7 @@
 <div class="toast" id="toast"></div>
 
 <script>
-let zones = [], sel = new Set(), interval = 240, dur = 20, offset = 2;
+let zones = [], sel = new Set(), interval = 240, dur = 20, offset = 2, autoStopOn = false, autoStopHour = 7;
 
 const $ = (s) => document.querySelector(s);
 const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'), 1600); };
@@ -155,14 +166,18 @@ window.bump = async (order, d) => {
 window.toggleSel = (order) => { sel.has(order)?sel.delete(order):sel.add(order); $('#schedZones').querySelectorAll('.chip').forEach((c,i)=>c.classList.toggle('sel', sel.has(zones[i].order))); };
 
 function seg(id, set) { $(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{ $(id).querySelectorAll('button').forEach(x=>x.classList.remove('sel')); b.classList.add('sel'); set(+b.dataset.v); }); }
-seg('#intervalSeg', v=>interval=v); seg('#durSeg', v=>dur=v); seg('#offsetSeg', v=>offset=v);
+seg('#intervalSeg', v=>interval=v); seg('#durSeg', v=>dur=v); seg('#offsetSeg', v=>offset=v); seg('#autoStopSeg', v=>autoStopHour=v);
+$('#autoStopToggle').onclick=()=>{ autoStopOn=!autoStopOn; const b=$('#autoStopToggle'); b.textContent=autoStopOn?'켜짐':'꺼짐'; b.className='pow '+(autoStopOn?'on':'off'); };
 
 async function loadSched() {
   const s = await api('/api/schedule');
   interval=s.intervalMin; dur=s.durationMin; offset=(s.offset==null?2:s.offset); sel=new Set(s.orders||[]);
+  autoStopOn=!!(s.autoStop&&s.autoStop.enabled); autoStopHour=(s.autoStop&&s.autoStop.hour!=null)?s.autoStop.hour:7;
   $('#intervalSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===interval));
   $('#durSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===dur));
   $('#offsetSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===offset));
+  $('#autoStopSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===autoStopHour));
+  { const b=$('#autoStopToggle'); b.textContent=autoStopOn?'켜짐':'꺼짐'; b.className='pow '+(autoStopOn?'on':'off'); }
   renderSchedStatus(s);
   await load();
 }
@@ -179,10 +194,10 @@ function renderSchedStatus(s) {
 
 $('#saveBtn').onclick = async () => {
   if (!sel.size) return toast('방을 하나 이상 선택하세요');
-  const s = await api('/api/schedule', { enabled:true, intervalMin:interval, durationMin:dur, offset, orders:[...sel] });
+  const s = await api('/api/schedule', { enabled:true, intervalMin:interval, durationMin:dur, offset, autoStopEnabled:autoStopOn, autoStopHour, orders:[...sel] });
   renderSchedStatus(s); toast('예약 시작! 바로 가동됩니다'); setTimeout(load, 2500);
 };
-$('#stopBtn').onclick = async () => { const s=await api('/api/schedule',{enabled:false,intervalMin:interval,durationMin:dur,offset,orders:[...sel]}); renderSchedStatus(s); toast('예약 꺼짐'); setTimeout(load, 2000); };
+$('#stopBtn').onclick = async () => { const s=await api('/api/schedule',{enabled:false,intervalMin:interval,durationMin:dur,offset,autoStopEnabled:autoStopOn,autoStopHour,orders:[...sel]}); renderSchedStatus(s); toast('예약 꺼짐'); setTimeout(load, 2000); };
 
 async function loadVer(){ try{ const v=await api('/api/version'); $('#ver').textContent='버전 '+v.version; }catch{ $('#ver').textContent='버전 정보 없음'; } }
 $('#updBtn').onclick = async () => {
