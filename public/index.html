@@ -101,6 +101,7 @@
     <button data-v="20" class="sel">20분</button>
     <button data-v="30">30분</button>
   </div>
+  <div class="status" id="schedPreview" style="margin-top:8px;"></div>
 
   <label>현재 온도보다 몇 도 높게? <span class="muted">(보일러가 실제로 돌도록)</span></label>
   <div class="seg" id="offsetSeg">
@@ -221,7 +222,8 @@ window.bump = async (order, d) => {
 window.toggleSel = (order) => { sel.has(order)?sel.delete(order):sel.add(order); $('#schedZones').querySelectorAll('.chip').forEach((c,i)=>c.classList.toggle('sel', sel.has(zones[i].order))); };
 
 function seg(id, set) { $(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{ $(id).querySelectorAll('button').forEach(x=>x.classList.remove('sel')); b.classList.add('sel'); set(+b.dataset.v); }); }
-seg('#intervalSeg', v=>interval=v); seg('#durSeg', v=>dur=v); seg('#offsetSeg', v=>offset=v); seg('#autoStopSeg', v=>autoStopHour=v);
+function updateSchedPreview(){ const el=$('#schedPreview'); if(el) el.textContent=`→ ${interval/60}시간마다 ${dur}분씩 · 하루 약 ${Math.round(1440/interval)}회 가동`; }
+seg('#intervalSeg', v=>{interval=v; updateSchedPreview();}); seg('#durSeg', v=>{dur=v; updateSchedPreview();}); seg('#offsetSeg', v=>offset=v); seg('#autoStopSeg', v=>autoStopHour=v);
 $('#autoStopToggle').onclick=()=>{ autoStopOn=!autoStopOn; const b=$('#autoStopToggle'); b.textContent=autoStopOn?'켜짐':'꺼짐'; b.className='pow '+(autoStopOn?'on':'off'); };
 
 async function loadSched() {
@@ -233,6 +235,7 @@ async function loadSched() {
   $('#offsetSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===offset));
   $('#autoStopSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===autoStopHour));
   { const b=$('#autoStopToggle'); b.textContent=autoStopOn?'켜짐':'꺼짐'; b.className='pow '+(autoStopOn?'on':'off'); }
+  updateSchedPreview();
   renderSchedStatus(s);
   await load();
 }
@@ -290,6 +293,16 @@ api('/api/notify').then(renderNotify);
 let weekly = { enabled:false, rules:[] };
 const DOW = ['일','월','화','수','목','금','토'];
 const tmin = (s)=>{ const [a,b]=String(s||'0:0').split(':').map(Number); return (a||0)*60+(b||0); };
+const fmtHM = (m)=>{ m=((m%1440)+1440)%1440; const h=Math.floor(m/60), mm=m%60; return (h<10?'0':'')+h+':'+(mm<10?'0':'')+mm; };
+function cycleSummary(start,end,interval,dur){
+  const s=tmin(start), e=tmin(end);
+  if(s===e) return '시작·종료 시간을 다르게 설정하세요';
+  let len=(e-s+1440)%1440; if(len===0) len=1440;
+  const iv=Math.max(5,+interval||240);
+  const n=Math.max(1,Math.ceil(len/iv));
+  const times=[]; for(let k=0;k<n;k++) times.push(fmtHM(s+k*iv));
+  return `→ 총 ${n}회 가동 · ${times.join(', ')} (각 ${dur}분)`;
+}
 function wActive(r){
   const n=new Date(), d=n.getDay(), cur=n.getHours()*60+n.getMinutes();
   if(!r.days.includes(d)) return false;
@@ -307,7 +320,8 @@ function wRuleHtml(r,i){
     <div class="seg" style="margin-top:8px;">
       <select onchange="wSet(${i},'intervalMin',+this.value)">${[120,180,240,360].map(v=>`<option value="${v}" ${r.intervalMin==v?'selected':''}>${v/60}시간마다</option>`).join('')}</select>
       <select onchange="wSet(${i},'durationMin',+this.value)">${[10,15,20,30].map(v=>`<option value="${v}" ${r.durationMin==v?'selected':''}>${v}분</option>`).join('')}</select>
-    </div>` : '';
+    </div>
+    <div class="status" style="margin-top:8px;">${cycleSummary(r.start,r.end,r.intervalMin,r.durationMin)}</div>` : '';
   return `<div class="card" style="background:#141c2e;margin-top:10px;">
     <div class="row">
       <div class="muted">규칙 ${i+1} ${active?'<b style="color:var(--on)">· 지금 가동중</b>':''}</div>
