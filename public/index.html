@@ -168,6 +168,11 @@
     <button data-v="60">1시간</button>
     <button data-v="90">1시간 반</button>
   </div>
+  <div class="row" style="margin:16px 0 0;">
+    <span class="muted">가동·쉼 전환 알림</span>
+    <button id="fireToggle" class="pow off">꺼짐</button>
+  </div>
+  <div class="muted">예약으로 데우기 시작할 때, 쉬면서 온도 내릴 때 폰 알림을 보내요.</div>
   <div class="status" id="notifyHint" style="display:none;">⚠️ 알림을 받으려면 폰에 <b>Termux:API</b> 앱 설치 + <b>pkg install termux-api</b> 가 필요해요.</div>
   </div>
 </div>
@@ -314,17 +319,20 @@ window.allOff=async()=>{ if(!confirm('모든 방 난방을 끌까요?'))return; 
 window.allOn=async()=>{ toast(`전체 ${warmTemp}도로 데우는 중…`); await api('/api/all',{action:'on',temp:warmTemp}); toast(`전체 데우기 시작 (${warmTemp}도)`); setTimeout(load,2500); };
 
 // 알림 설정
-let notifyOn=false, thr=30;
+let notifyOn=false, thr=30, fireOn=false;
 seg('#thrSeg', v=>{ thr=v; if(notifyOn) saveNotify(); });
-async function saveNotify(){ const s=await api('/api/notify',{enabled:notifyOn, thresholdMin:thr, repeatMin:30}); renderNotify(s); }
+async function saveNotify(){ const s=await api('/api/notify',{enabled:notifyOn, thresholdMin:thr, repeatMin:30, onFire:fireOn}); renderNotify(s); }
 function renderNotify(s){
-  notifyOn=s.enabled; thr=s.thresholdMin;
+  notifyOn=s.enabled; thr=s.thresholdMin; fireOn=!!s.onFire;
   const b=$('#notifyToggle'); b.textContent=notifyOn?'켜짐':'꺼짐'; b.className='pow '+(notifyOn?'on':'off');
-  { const st=$('#notifyState'); if(st){ st.textContent=notifyOn?'켜짐':'꺼짐'; st.className='cstate'+(notifyOn?' on':''); } }
+  const f=$('#fireToggle'); if(f){ f.textContent=fireOn?'켜짐':'꺼짐'; f.className='pow '+(fireOn?'on':'off'); }
+  const anyOn=notifyOn||fireOn;
+  { const st=$('#notifyState'); if(st){ st.textContent=anyOn?'켜짐':'꺼짐'; st.className='cstate'+(anyOn?' on':''); } }
   $('#thrSeg').querySelectorAll('button').forEach(x=>x.classList.toggle('sel',+x.dataset.v===thr));
-  $('#notifyHint').style.display=notifyOn?'block':'none';
+  $('#notifyHint').style.display=anyOn?'block':'none';
 }
-$('#notifyToggle').onclick=async()=>{ notifyOn=!notifyOn; await saveNotify(); toast(notifyOn?'알림 켜짐':'알림 꺼짐'); };
+$('#notifyToggle').onclick=async()=>{ notifyOn=!notifyOn; await saveNotify(); toast(notifyOn?'깜빡 알림 켜짐':'깜빡 알림 꺼짐'); };
+$('#fireToggle').onclick=async()=>{ fireOn=!fireOn; await saveNotify(); toast(fireOn?'가동·쉼 알림 켜짐':'가동·쉼 알림 꺼짐'); };
 api('/api/notify').then(renderNotify);
 
 // ===== 주간 스케줄 =====

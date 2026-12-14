@@ -16,13 +16,14 @@ function loadSched() {
     const s = JSON.parse(fs.readFileSync(SCHED_FILE, 'utf8'));
     if (s.offset == null) s.offset = 2;
     if (!s.savedTemps) s.savedTemps = {};
-    if (!s.notify) s.notify = { enabled: false, thresholdMin: 30, repeatMin: 30 };
+    if (!s.notify) s.notify = { enabled: false, thresholdMin: 30, repeatMin: 30, onFire: false };
+    if (s.notify.onFire == null) s.notify.onFire = false;
     if (!s.autoStop) s.autoStop = { enabled: false, hour: 7 };
     if (!s.weekly) s.weekly = { enabled: false, rules: [] };
     if (!s.timers) s.timers = {};
     return s;
   } catch {
-    return { enabled: false, intervalMin: 240, durationMin: 20, offset: 2, orders: [], anchor: 0, phase: 'idle', savedTemps: {}, notify: { enabled: false, thresholdMin: 30, repeatMin: 30 }, autoStop: { enabled: false, hour: 7 }, weekly: { enabled: false, rules: [] }, timers: {} };
+    return { enabled: false, intervalMin: 240, durationMin: 20, offset: 2, orders: [], anchor: 0, phase: 'idle', savedTemps: {}, notify: { enabled: false, thresholdMin: 30, repeatMin: 30, onFire: false }, autoStop: { enabled: false, hour: 7 }, weekly: { enabled: false, rules: [] }, timers: {} };
   }
 }
 function saveSched() { fs.writeFileSync(SCHED_FILE, JSON.stringify(sched, null, 2)); }
@@ -37,6 +38,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // 온도를 올리면 전원이 자동으로 켜지지만, 확실히 하려고 전원 ON도 보냄 (마지막 동작=켜짐).
 async function runOn(orders, offset) {
   const all = await commax.listBoilers().catch(() => []);
+  const names = [];
   for (const o of orders) {
     const b = all.find((x) => x.order === o);
     if (!b) continue;
@@ -45,8 +47,12 @@ async function runOn(orders, offset) {
     await sleep(800);
     await commax.setBoiler(b, 'power', true).catch(() => {});
     log(`방 ${o} 가동 시작: 현재 ${b.current}℃ → 설정 ${target}℃, 전원 ON`);
+    names.push(b.zoneName);
   }
   saveSched();
+  if (names.length && sched.notify && sched.notify.onFire) {
+    sendNotification('🔥 난방 가동 시작', `${names.join(', ')} 데우기 시작 (현재 +${offset}℃)`, 'boiler-fire');
+  }
 }
 
 // 가동 종료(쉬는 구간): 전원은 끄지 않고 현재보다 2도 낮게 설정 → 보일러는 안 돌지만
@@ -54,6 +60,7 @@ async function runOn(orders, offset) {
 const IDLE_DROP = 2;
 async function runOff(orders) {
   const all = await commax.listBoilers().catch(() => []);
+  const names = [];
   for (const o of orders) {
     const b = all.find((x) => x.order === o);
     if (!b) continue;
@@ -62,6 +69,10 @@ async function runOff(orders) {
     await sleep(300);
     await commax.setBoiler(b, 'power', true).catch(() => {}); // 전원 유지(동파 방지)
     log(`방 ${o} 쉬는 구간: 현재 ${b.current}℃ → 설정 ${target}℃, 전원 유지`);
+    names.push(b.zoneName);
+  }
+  if (names.length && sched.notify && sched.notify.onFire) {
+    sendNotification('💤 난방 온도 낮춤', `${names.join(', ')} 쉬기 (현재 -${IDLE_DROP}℃, 전원 유지)`, 'boiler-rest');
   }
 }
 
@@ -175,8 +186,8 @@ function startEngine() {
 const onSince = {};     // order -> 켜진 것을 처음 본 시각
 const lastNotify = {};  // order -> 마지막 알림 시각
 let notifyWarned = false;
-function sendNotification(title, content) {
-  execFile('termux-notification', ['--title', title, '--content', content, '--id', 'boiler-on', '--priority', 'high'], (e) => {
+function sendNotification(title, content, id = 'boiler-on') {
+  execFile('termux-notification', ['--title', title, '--content', content, '--id', id, '--priority', 'high'], (e) => {
     if (e && !notifyWarned) { notifyWarned = true; log('알림 실패: Termux:API가 필요합니다 (pkg install termux-api + Termux:API 앱).'); }
   });
 }
@@ -343,6 +354,7 @@ const server = http.createServer(async (req, res) => {
         sched.notify.enabled = !!body.enabled;
         sched.notify.thresholdMin = Math.max(5, parseInt(body.thresholdMin, 10) || 30);
         sched.notify.repeatMin = Math.max(5, parseInt(body.repeatMin, 10) || 30);
+        if (body.onFire != null) sched.notify.onFire = !!body.onFire;
         saveSched();
         monitor().catch(() => {});
       }
