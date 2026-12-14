@@ -187,6 +187,20 @@
   </div>
 </div>
 
+<div class="card collapsible" id="cLog">
+  <div class="chead" onclick="toggleCard(this); loadLog();">
+    <div class="zone" style="font-size:15px;">📜 최근 로그</div>
+    <span class="chev">▾</span>
+  </div>
+  <div class="cbody">
+  <div class="row" style="margin-bottom:8px;">
+    <span class="muted">가동/쉼 기록 (최근 150줄)</span>
+    <button id="logRefresh" class="pow">새로고침</button>
+  </div>
+  <pre id="logBox" style="margin:0;max-height:320px;overflow:auto;background:#121a2b;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-all;color:var(--mut);">열면 불러옵니다…</pre>
+  </div>
+</div>
+
 <div class="card collapsible" id="cUpdate">
   <div class="chead" onclick="toggleCard(this)">
     <div class="zone" style="font-size:15px;">⚙️ 앱 업데이트</div>
@@ -311,6 +325,8 @@ $('#saveBtn').onclick = async () => {
 };
 $('#stopBtn').onclick = async () => { const s=await api('/api/schedule',{enabled:false,intervalMin:interval,durationMin:dur,offset,autoStopEnabled:autoStopOn,autoStopHour,orders:[...sel]}); schedEnabled=false; schedAnchor=0; schedDirty=false; updateSchedPreview(); renderSchedStatus(s); toast('예약 꺼짐'); setTimeout(load, 2000); };
 
+async function loadLog(){ try{ const r=await api('/api/log?n=150'); const box=$('#logBox'); box.textContent=(r.lines&&r.lines.length)?r.lines.join('\n'):'(아직 로그 없음)'; box.scrollTop=box.scrollHeight; }catch{ $('#logBox').textContent='불러오기 실패'; } }
+$('#logRefresh').onclick=(e)=>{ e.stopPropagation&&e.stopPropagation(); loadLog(); };
 async function loadVer(){ try{ const v=await api('/api/version'); $('#ver').textContent='버전 '+v.version; }catch{ $('#ver').textContent='버전 정보 없음'; } }
 $('#updBtn').onclick = async () => {
   const btn=$('#updBtn'); btn.textContent='확인중…'; btn.disabled=true;

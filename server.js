@@ -9,6 +9,7 @@ const commax = require('./commax');
 
 const PORT = process.env.PORT || 8787;
 const SCHED_FILE = path.join(__dirname, 'schedule.json');
+const LOG_FILE = path.join(__dirname, 'server.log');
 
 // ---- schedule state (persisted) ----
 // { enabled, intervalMin, durationMin, orders:[...], anchor: epoch ms of cycle start, phase:'idle'|'running' }
@@ -31,7 +32,17 @@ function loadSched() {
 }
 function saveSched() { fs.writeFileSync(SCHED_FILE, JSON.stringify(sched, null, 2)); }
 
-function log(...a) { console.log(new Date().toLocaleString('ko-KR'), ...a); }
+function log(...a) {
+  const line = new Date().toLocaleString('ko-KR') + ' ' + a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ');
+  console.log(line);
+  try {
+    fs.appendFileSync(LOG_FILE, line + '\n');
+    if (Math.random() < 0.03) { // 가끔 크기 제한: 200KB 넘으면 뒤쪽 100KB만 유지
+      const st = fs.statSync(LOG_FILE);
+      if (st.size > 200000) fs.writeFileSync(LOG_FILE, fs.readFileSync(LOG_FILE, 'utf8').slice(-100000));
+    }
+  } catch { /* 로그 파일 실패는 무시 */ }
+}
 
 // ---- scheduler engine ----
 let tickTimer = null;
@@ -257,6 +268,12 @@ function nextCycleInfo() {
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   try {
+    if (u.pathname === '/api/log') {
+      let lines = [];
+      try { lines = fs.readFileSync(LOG_FILE, 'utf8').replace(/\n$/, '').split('\n'); } catch { /* no log yet */ }
+      const n = Math.min(400, Math.max(1, parseInt(u.searchParams.get('n'), 10) || 150));
+      return sendJson(res, 200, { lines: lines.slice(-n) });
+    }
     if (u.pathname === '/api/boilers') {
       const bs = (await commax.listBoilers()).filter((b) => b.order !== 0);
       const nowMs = Date.now();
