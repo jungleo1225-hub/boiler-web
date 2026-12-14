@@ -45,7 +45,9 @@
   .zonecard .zone { font-size:16px; }
   .zonecard .temp { font-size:12px; margin-top:2px; }
   .zonecard .big { font-size:34px; margin:8px 0 2px; }
-  .zonecard.heating { border-color:var(--on); background:#17243f; }
+  @keyframes heatGlow { 0%,100%{ box-shadow:0 0 0 0 rgba(255,122,89,0);} 50%{ box-shadow:0 0 16px 1px rgba(255,122,89,.42);} }
+  .zonecard.warm { border-color:var(--on); background:#17243f; }
+  .zonecard.fire { border-color:var(--warn); background:#271d19; animation:heatGlow 2.2s ease-in-out infinite; }
   .ctrls2 { display:flex; gap:8px; margin-top:10px; }
   .ctrls2 .circle { flex:1; width:auto; height:46px; border-radius:12px; font-size:24px; }
   .tmr { margin-top:8px; display:flex; align-items:center; gap:6px; }
@@ -60,17 +62,33 @@
   .collapsible.open .cbody { display:block; }
   .cstate { font-size:12px; font-weight:600; color:var(--mut); margin-left:6px; padding:2px 9px; border-radius:999px; background:#121a2b; border:1px solid var(--line); vertical-align:middle; }
   .cstate.on { color:#9be3b4; border-color:#2e5a40; background:#1f3a2a; }
+  /* 상단 상태 한 줄 */
+  .hstat { font-size:14px; padding:11px 14px; border-radius:12px; margin-bottom:12px; border:1px solid var(--line); background:var(--card); }
+  .hstat.hot { border-color:var(--warn); background:#241b17; }
+  .hstat b { color:#ffd59e; }
+  /* 원탭 모드 */
+  .modes { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
+  .mode { display:flex; flex-direction:column; align-items:center; gap:3px; padding:14px 4px; border-radius:14px; line-height:1.2; }
+  .mode b { font-size:16px; }
+  .mode span { font-size:11px; color:var(--mut); }
+  .mode.home { background:#1f3a2a; border-color:#2e5a40; } .mode.home b { color:#9be3b4; }
+  .mode.sleep { background:#241f3a; border-color:#3d2e5a; } .mode.sleep b { color:#c6b3ff; }
+  .mode.away { background:#20283c; border-color:#33405e; } .mode.away b { color:#bcd0ff; }
+  .alloff { width:100%; margin-top:10px; background:#3a2230; border-color:#5a2d3d; color:#ffb3c6; font-weight:600; }
 </style>
 </head>
 <body>
 <h1>🔥 난방 조절 <span class="muted" id="clock"></span></h1>
 
+<div class="hstat" id="homeStatus">상태 불러오는 중…</div>
+
 <div class="card">
-  <div class="seg">
-    <button onclick="allOff()" style="background:#3a2230;border-color:#5a2d3d;color:#ffb3c6;font-weight:600;">🚪 전체 끄기</button>
-    <button onclick="allOn()" style="background:#1f3a2a;border-color:#2e5a40;color:#9be3b4;font-weight:600;">🏠 전체 데우기</button>
+  <div class="modes">
+    <button class="mode home" onclick="modeHome()"><b>🏠 귀가</b><span id="homeTempLbl">23도로 데우기</span></button>
+    <button class="mode sleep" onclick="modeSleep()"><b>🌙 취침</b><span>20도 유지</span></button>
+    <button class="mode away" onclick="modeAway()"><b>🚪 외출</b><span>저온 유지</span></button>
   </div>
-  <label style="display:block;margin:12px 0 5px;font-size:13px;color:var(--mut);">데우기 온도 (귀가 전 미리)</label>
+  <label style="display:block;margin:12px 0 5px;font-size:13px;color:var(--mut);">🏠 귀가 데우기 온도</label>
   <div class="seg" id="warmSeg" style="flex-wrap:wrap;">
     <button data-v="22">22도</button>
     <button data-v="23" class="sel">23도</button>
@@ -78,6 +96,7 @@
     <button data-v="25">25도</button>
     <button data-v="26">26도</button>
   </div>
+  <button class="alloff" onclick="allOff()">🔌 완전 끄기 (전원 OFF)</button>
 </div>
 
 <div id="zones"></div>
@@ -198,6 +217,20 @@
   </div>
 </div>
 
+<div class="card collapsible" id="cUsage">
+  <div class="chead" onclick="toggleCard(this); loadUsage();">
+    <div class="zone" style="font-size:15px;">🔥 오늘 가동 시간 <span class="cstate" id="usageState">–</span></div>
+    <span class="chev">▾</span>
+  </div>
+  <div class="cbody">
+  <div class="row" style="margin-bottom:8px;">
+    <span class="muted">실제 불이 들어온 시간 (오늘, 자정 기준)</span>
+    <button id="usageRefresh" class="pow">새로고침</button>
+  </div>
+  <div id="usageBox"><div class="muted">열면 불러옵니다…</div></div>
+  </div>
+</div>
+
 <div class="card collapsible" id="cLog">
   <div class="chead" onclick="toggleCard(this); loadLog();">
     <div class="zone" style="font-size:15px;">📜 최근 로그</div>
@@ -237,9 +270,11 @@ window.toggleCard = (el) => el.closest('.collapsible').classList.toggle('open');
 
 function zoneCard(z) {
   const on = z.power==='on';
-  return `<div class="card zonecard ${on?'heating':''}" data-order="${z.order}">
+  const fire = on && +z.requested > +z.current;
+  const cls = fire?'fire':(on?'warm':'');
+  return `<div class="card zonecard ${cls}" data-order="${z.order}">
     <div class="row">
-      <div class="zone">${on?'🔥 ':''}${z.zoneName}</div>
+      <div class="zone">${fire?'🔥 ':(on?'♨️ ':'')}${z.zoneName}</div>
       <button class="pow ${z.power}" onclick="togglePower(${z.order}, ${on})">${on?'켜짐':'꺼짐'}</button>
     </div>
     <div class="temp">현재 ${z.current}℃ · 설정 ${z.requested}℃</div>
@@ -266,8 +301,22 @@ function timerHtml(z) {
 async function load() {
   zones = await api('/api/boilers');
   $('#zones').innerHTML = zones.map(zoneCard).join('');
+  renderHomeStatus();
   $('#schedZones').innerHTML = zones.map(z=>`<div class="chip ${sel.has(z.order)?'sel':''}" onclick="toggleSel(${z.order})">${z.zoneName}</div>`).join('');
   renderSummary();
+}
+
+// 상단 한 줄: 지금 뭐가 실제로 가열 중인지
+function renderHomeStatus(){
+  const el=$('#homeStatus'); if(!el) return;
+  if(!zones.length){ el.textContent='상태 불러오는 중…'; el.className='hstat'; return; }
+  const fire=zones.filter(z=>z.power==='on'&&+z.requested>+z.current).map(z=>z.zoneName);
+  const maint=zones.filter(z=>z.power==='on'&&!(+z.requested>+z.current)).map(z=>z.zoneName);
+  const off=zones.length-fire.length-maint.length;
+  const tail=off>0?` · 나머지 ${off}곳 꺼짐`:'';
+  if(fire.length){ el.className='hstat hot'; el.innerHTML=`🔥 <b>${fire.join('·')}</b> 가열중`+(maint.length?` · ${maint.join('·')} 유지`:'')+tail; }
+  else if(maint.length){ el.className='hstat'; el.innerHTML=`♨️ ${maint.join('·')} 켜짐(유지)`+tail; }
+  else { el.className='hstat'; el.textContent='💤 모든 방 꺼짐'; }
 }
 
 // 각 방이 지금 어떤 예약으로 제어되는지
@@ -311,7 +360,13 @@ window.bump = async (order, d) => {
   $(`.card[data-order="${order}"] .big`).innerHTML = z.requested + '<small>℃</small>';
   clearTimeout(z._t); z._t = setTimeout(async()=>{ await api('/api/temp',{order, temp:z.requested}); toast(z.zoneName+' '+z.requested+'℃'); setTimeout(load,1000); }, 700);
 };
-window.toggleSel = (order) => { sel.has(order)?sel.delete(order):sel.add(order); $('#schedZones').querySelectorAll('.chip').forEach((c,i)=>c.classList.toggle('sel', sel.has(zones[i].order))); };
+window.toggleSel = (order) => {
+  if(!sel.has(order)){
+    if(weekly.enabled && weekly.rules.some(r=>(r.orders||[]).includes(order))){ const z=zones.find(x=>x.order===order); toast((z?z.zoneName:'이 방')+'은(는) 주간 스케줄에 있어요 (겹침 방지)'); return; }
+    sel.add(order);
+  } else sel.delete(order);
+  $('#schedZones').querySelectorAll('.chip').forEach((c,i)=>c.classList.toggle('sel', sel.has(zones[i].order)));
+};
 
 function seg(id, set) { $(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{ $(id).querySelectorAll('button').forEach(x=>x.classList.remove('sel')); b.classList.add('sel'); set(+b.dataset.v); }); }
 let _prevKey='';
@@ -363,7 +418,7 @@ function renderSchedStatus(s) {
 
 $('#saveBtn').onclick = async () => {
   if (!sel.size) return toast('방을 하나 이상 선택하세요');
-  { const ov=overlapNames(); if(ov.length && !confirm(`${ov.join(', ')} 방이 주간 스케줄과 겹쳐요.\n저장하면 그 방은 주간 스케줄이 우선 적용돼요. 계속할까요?`)) return; }
+  { const ov=overlapNames(); if(ov.length){ toast(`${ov.join(', ')} 방이 주간 스케줄과 겹쳐요. 선택 해제 후 저장하세요`); return; } }
   const s = await api('/api/schedule', { enabled:true, intervalMin:interval, durationMin:dur, offset, autoStopEnabled:autoStopOn, autoStopHour, orders:[...sel] });
   schedEnabled=!!s.enabled; schedAnchor=s.anchor||0; schedDirty=false; updateSchedPreview();
   renderSchedStatus(s); toast('예약 시작! 바로 가동됩니다'); setTimeout(load, 2500);
@@ -383,11 +438,28 @@ $('#updBtn').onclick = async () => {
     setTimeout(async function wait(){ try{ await api('/api/version'); location.reload(); }catch{ setTimeout(wait,1500); } }, 3000);
   } catch { toast('연결 실패'); btn.textContent='업데이트 확인'; btn.disabled=false; }
 };
-// 빠른 동작 (외출/귀가)
+// 원탭 모드 (귀가/취침/외출/완전끄기)
 let warmTemp=23;
-seg('#warmSeg', v=>warmTemp=v);
-window.allOff=async()=>{ if(!confirm('모든 방 난방을 끌까요?'))return; toast('전체 끄는 중…'); await api('/api/all',{action:'off'}); toast('전체 껐어요'); setTimeout(load,2500); };
-window.allOn=async()=>{ toast(`전체 ${warmTemp}도로 데우는 중…`); await api('/api/all',{action:'on',temp:warmTemp}); toast(`전체 데우기 시작 (${warmTemp}도)`); setTimeout(load,2500); };
+seg('#warmSeg', v=>{ warmTemp=v; const l=$('#homeTempLbl'); if(l) l.textContent=v+'도로 데우기'; });
+window.modeHome=async()=>{ toast(`전체 ${warmTemp}도로 데우는 중…`); await api('/api/all',{action:'on',temp:warmTemp}); toast(`🏠 귀가: ${warmTemp}도 데우기`); setTimeout(load,2500); };
+window.modeSleep=async()=>{ toast('취침 20도로…'); await api('/api/all',{action:'on',temp:20}); toast('🌙 취침: 20도 유지'); setTimeout(load,2500); };
+window.modeAway=async()=>{ if(!confirm('외출 모드: 모든 방을 저온(15도)으로 유지할까요?\n(전원은 켜둬 동파 방지)'))return; toast('외출 저온으로…'); await api('/api/all',{action:'on',temp:15}); toast('🚪 외출: 15도 저온 유지'); setTimeout(load,2500); };
+window.allOff=async()=>{ if(!confirm('모든 방 전원을 완전히 끌까요?\n(한파 때는 외출 저온 유지를 권장해요)'))return; toast('전체 끄는 중…'); await api('/api/all',{action:'off'}); toast('전체 전원 껐어요'); setTimeout(load,2500); };
+
+// 오늘 가동 이력
+function fmtMin(m){ m=Math.round(m); if(m<=0)return '0분'; const h=Math.floor(m/60),mm=m%60; if(h&&mm)return h+'시간 '+mm+'분'; if(h)return h+'시간'; return mm+'분'; }
+async function loadUsage(){
+  const box=$('#usageBox'); if(!box) return;
+  try{
+    const u=await api('/api/usage');
+    const st=$('#usageState');
+    if(!u.rooms||!u.rooms.length){ box.innerHTML='<div class="muted">오늘 아직 가동 기록이 없어요.</div>'; if(st){ st.textContent='0분'; st.className='cstate'; } return; }
+    box.innerHTML=u.rooms.map(r=>`<div class="row" style="padding:7px 0;border-bottom:1px solid var(--line);"><span>${r.name}</span><span style="color:#ffd59e;font-weight:600;">${fmtMin(r.min)}</span></div>`).join('')
+      +`<div class="row" style="padding:9px 0 0;"><span class="muted">합계</span><span style="color:var(--on);font-weight:700;">${fmtMin(u.total)}</span></div>`;
+    if(st){ st.textContent=fmtMin(u.total); st.className='cstate'+(u.total>0?' on':''); }
+  }catch{ box.innerHTML='<div class="muted">불러오기 실패</div>'; }
+}
+$('#usageRefresh').onclick=(e)=>{ e.stopPropagation&&e.stopPropagation(); loadUsage(); };
 
 // 알림 설정
 let notifyOn=false, thr=30, fireOn=false;
@@ -482,14 +554,14 @@ function renderWeekly(){
 }
 window.wDay=(i,d)=>{ const a=weekly.rules[i].days; const k=a.indexOf(d); k<0?a.push(d):a.splice(k,1); renderWeekly(); };
 window.wQuick=(i,p)=>{ weekly.rules[i].days = p==='wd'?[1,2,3,4,5]:p==='we'?[0,6]:[0,1,2,3,4,5,6]; renderWeekly(); };
-window.wRoom=(i,o)=>{ const a=weekly.rules[i].orders; const k=a.indexOf(o); k<0?a.push(o):a.splice(k,1); renderWeekly(); };
+window.wRoom=(i,o)=>{ const a=weekly.rules[i].orders; const k=a.indexOf(o); if(k<0){ if(schedEnabled && sel.has(o)){ const z=zones.find(x=>x.order===o); toast((z?z.zoneName:'이 방')+'은(는) 반복예약에 있어요. 먼저 빼주세요'); return; } a.push(o); } else a.splice(k,1); renderWeekly(); };
 window.wSet=(i,f,v)=>{ weekly.rules[i][f]=v; renderWeekly(); };
 window.wDel=(i)=>{ weekly.rules.splice(i,1); renderWeekly(); };
 $('#wAdd').onclick=()=>{ weekly.rules.push({ days:[1,2,3,4,5], start:'18:00', end:'22:00', orders:[], offset:2, mode:'cont', intervalMin:240, durationMin:20 }); renderWeekly(); };
 $('#wToggle').onclick=()=>{ weekly.enabled=!weekly.enabled; renderWeekly(); };
 $('#wSave').onclick=async()=>{
   for(const r of weekly.rules){ if(!r.days.length) return toast('요일을 선택하세요'); if(!r.orders.length) return toast('방을 선택하세요'); }
-  if(schedEnabled && weekly.enabled){ const ov=overlapNames(); if(ov.length && !confirm(`${ov.join(', ')} 방이 반복예약과 겹쳐요.\n주간 스케줄이 우선 적용돼요. 계속할까요?`)) return; }
+  if(schedEnabled && weekly.enabled){ const ov=overlapNames(); if(ov.length){ toast(`${ov.join(', ')} 방이 반복예약과 겹쳐요. 반복예약에서 먼저 빼주세요`); return; } }
   const s=await api('/api/weekly', { enabled:weekly.enabled, rules:weekly.rules });
   weekly=s; renderWeekly(); toast('주간 스케줄 저장됨'); setTimeout(load,2000);
 };
@@ -498,6 +570,8 @@ async function loadWeekly(){ const s=await api('/api/weekly'); weekly={ enabled:
 loadVer();
 setInterval(()=>{ $('#clock').textContent=new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}); updateSchedPreview(); }, 1000);
 loadSched().then(loadWeekly);
+loadUsage();
+setInterval(loadUsage, 300000);
 setInterval(async()=>{ const s=await api('/api/schedule'); if(!schedDirty){ schedEnabled=!!s.enabled; schedAnchor=s.anchor||0; updateSchedPreview(); } renderSchedStatus(s); }, 30000);
 setInterval(()=>{ if(weekly.rules.length) renderWeekly(); }, 30000);
 setInterval(load, 60000);

@@ -25,9 +25,10 @@ function loadSched() {
     if (!s.autoStop) s.autoStop = { enabled: false, hour: 7 };
     if (!s.weekly) s.weekly = { enabled: false, rules: [] };
     if (!s.timers) s.timers = {};
+    if (!s.usage) s.usage = {};
     return s;
   } catch {
-    return { enabled: false, intervalMin: 240, durationMin: 20, offset: 2, orders: [], anchor: 0, phase: 'idle', savedTemps: {}, notify: { enabled: false, thresholdMin: 30, repeatMin: 30, onFire: false, ntfyTopic: '' }, autoStop: { enabled: false, hour: 7 }, weekly: { enabled: false, rules: [] }, timers: {} };
+    return { enabled: false, intervalMin: 240, durationMin: 20, offset: 2, orders: [], anchor: 0, phase: 'idle', savedTemps: {}, notify: { enabled: false, thresholdMin: 30, repeatMin: 30, onFire: false, ntfyTopic: '' }, autoStop: { enabled: false, hour: 7 }, weekly: { enabled: false, rules: [] }, timers: {}, usage: {} };
   }
 }
 function saveSched() { fs.writeFileSync(SCHED_FILE, JSON.stringify(sched, null, 2)); }
@@ -54,7 +55,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function runOn(orders, offset) {
   const all = await commax.listBoilers().catch(() => []);
   if (!all.length) return false; // 보일러 연결 안 됨 → 적용 못 함
-  const names = [];
+  const names = [], details = [];
   for (const o of orders) {
     const b = all.find((x) => x.order === o);
     if (!b) continue;
@@ -63,11 +64,11 @@ async function runOn(orders, offset) {
     await sleep(800);
     await commax.setBoiler(b, 'power', true).catch(() => {});
     log(`방 ${o} 가동 시작: 현재 ${b.current}℃ → 설정 ${target}℃, 전원 ON`);
-    names.push(b.zoneName);
+    names.push(b.zoneName); details.push(`${b.zoneName} ${b.current}→${target}℃`);
   }
   saveSched();
-  if (names.length && sched.notify && sched.notify.onFire) {
-    sendNotification('🔥 난방 가동 시작', `${names.join(', ')} 데우기 시작 (현재 +${offset}℃)`, 'boiler-fire');
+  if (details.length && sched.notify && sched.notify.onFire) {
+    sendNotification('🔥 난방 가동 시작', `${details.join(', ')} 데우기 시작`, 'boiler-fire');
   }
   return true;
 }
@@ -79,7 +80,7 @@ const IDLE_DROP = 2;
 async function runOff(orders) {
   const all = await commax.listBoilers().catch(() => []);
   if (!all.length) return false; // 보일러 연결 안 됨 → 온도 못 내림, 재시도해야 함
-  const names = [];
+  const names = [], details = [];
   for (const o of orders) {
     const b = all.find((x) => x.order === o);
     if (!b) continue;
@@ -88,10 +89,10 @@ async function runOff(orders) {
     await sleep(300);
     await commax.setBoiler(b, 'power', true).catch(() => {}); // 전원 유지(동파 방지)
     log(`방 ${o} 쉬는 구간: 현재 ${b.current}℃ → 설정 ${target}℃, 전원 유지`);
-    names.push(b.zoneName);
+    names.push(b.zoneName); details.push(`${b.zoneName} ${b.current}→${target}℃`);
   }
-  if (names.length && sched.notify && sched.notify.onFire) {
-    sendNotification('💤 난방 온도 낮춤', `${names.join(', ')} 쉬기 (현재 -${IDLE_DROP}℃, 전원 유지)`, 'boiler-rest');
+  if (details.length && sched.notify && sched.notify.onFire) {
+    sendNotification('💤 난방 온도 낮춤', `${details.join(', ')} 쉬기 (전원 유지)`, 'boiler-rest');
   }
   return true;
 }
@@ -241,7 +242,7 @@ async function monitor() {
       const mins = (now - onSince[b.order]) / 60000;
       if (mins >= thr && (!lastNotify[b.order] || (now - lastNotify[b.order]) / 60000 >= rep)) {
         lastNotify[b.order] = now;
-        sendNotification('🔥 보일러 가열 중', `${b.zoneName} 보일러가 ${Math.floor(mins)}분째 가열 중이에요. 끄는 걸 잊으셨나요?`);
+        sendNotification('🔥 보일러 가열 중', `${b.zoneName} ${b.current}→${b.requested}℃, ${Math.floor(mins)}분째 가열 중이에요. 끄는 걸 잊으셨나요?`);
         log(`알림: ${b.zoneName} ${Math.floor(mins)}분째 가열 중`);
       }
     } else {
@@ -249,6 +250,29 @@ async function monitor() {
       delete lastNotify[b.order];
     }
   }
+}
+
+// ---- 가동 이력 (오늘 실제 가열 시간) ----
+// 1분마다 실제 가열 중(전원 ON + 설정>현재)인 방에 1분씩 누적. 어떤 엔진이 돌렸든 실측.
+const todayStr = () => new Date().toLocaleDateString('sv-SE'); // YYYY-MM-DD(로컬)
+const USAGE_KEEP_DAYS = 14;
+async function sampleUsage() {
+  const all = await commax.listBoilers().catch(() => []);
+  if (!all.length) return;
+  const day = todayStr();
+  if (!sched.usage) sched.usage = {};
+  if (!sched.usage[day]) sched.usage[day] = {};
+  let any = false;
+  for (const b of all) {
+    if (b.order === 0) continue;
+    if (b.power === 'on' && Number(b.requested) > Number(b.current)) {
+      sched.usage[day][b.order] = (sched.usage[day][b.order] || 0) + 1;
+      any = true;
+    }
+  }
+  const days = Object.keys(sched.usage).sort();
+  while (days.length > USAGE_KEEP_DAYS) delete sched.usage[days.shift()];
+  if (any) saveSched();
 }
 
 // ---- tiny HTTP helpers ----
@@ -282,6 +306,18 @@ const server = http.createServer(async (req, res) => {
       try { lines = fs.readFileSync(LOG_FILE, 'utf8').replace(/\n$/, '').split('\n'); } catch { /* no log yet */ }
       const n = Math.min(400, Math.max(1, parseInt(u.searchParams.get('n'), 10) || 150));
       return sendJson(res, 200, { lines: lines.slice(-n) });
+    }
+    if (u.pathname === '/api/usage') {
+      const all = await commax.listBoilers().catch(() => []);
+      const names = {}; for (const b of all) names[b.order] = b.zoneName;
+      const day = todayStr();
+      const today = (sched.usage && sched.usage[day]) ? sched.usage[day] : {};
+      const rooms = Object.keys(today)
+        .map((o) => ({ order: +o, name: names[o] || ('방' + o), min: today[o] }))
+        .filter((r) => r.min > 0)
+        .sort((a, b) => b.min - a.min);
+      const total = rooms.reduce((s, r) => s + r.min, 0);
+      return sendJson(res, 200, { day, total, rooms });
     }
     if (u.pathname === '/api/boilers') {
       const bs = (await commax.listBoilers()).filter((b) => b.order !== 0);
@@ -443,4 +479,5 @@ server.listen(PORT, () => {
   log(`난방 웹앱 실행: http://localhost:${PORT}`);
   startEngine();
   setInterval(() => monitor().catch((e) => log('monitor err', e.message)), 120000); // 2분마다 감시
+  setInterval(() => sampleUsage().catch((e) => log('usage err', e.message)), 60000); // 1분마다 가동 이력
 });
