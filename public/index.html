@@ -304,6 +304,7 @@ async function load() {
   renderHomeStatus();
   $('#schedZones').innerHTML = zones.map(z=>`<div class="chip ${sel.has(z.order)?'sel':''}" onclick="toggleSel(${z.order})">${z.zoneName}</div>`).join('');
   renderSummary();
+  loadUsage();
 }
 
 // 상단 한 줄: 지금 뭐가 실제로 가열 중인지
@@ -571,7 +572,6 @@ loadVer();
 setInterval(()=>{ $('#clock').textContent=new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}); updateSchedPreview(); }, 1000);
 loadSched().then(loadWeekly);
 loadUsage();
-setInterval(loadUsage, 300000);
 setInterval(async()=>{ const s=await api('/api/schedule'); if(!schedDirty){ schedEnabled=!!s.enabled; schedAnchor=s.anchor||0; updateSchedPreview(); } renderSchedStatus(s); }, 30000);
 setInterval(()=>{ if(weekly.rules.length) renderWeekly(); }, 30000);
 setInterval(load, 60000);
