@@ -330,6 +330,9 @@ function wRuleHtml(r,i){
       <select onchange="wSet(${i},'durationMin',+this.value)">${[10,15,20,30].map(v=>`<option value="${v}" ${r.durationMin==v?'selected':''}>${v}분</option>`).join('')}</select>
     </div>
     <div class="status" style="margin-top:8px;">${cycleSummary(r.start,r.end,r.intervalMin,r.durationMin)}</div>` : '';
+  const daysLabel = (()=>{ const d=r.days; if(!d.length) return '요일 미선택'; if(d.length===7) return '매일'; if(d.length===5&&[1,2,3,4,5].every(x=>d.includes(x))) return '평일'; if(d.length===2&&d.includes(0)&&d.includes(6)) return '주말'; return d.slice().sort((a,b)=>a-b).map(x=>DOW[x]).join('·'); })();
+  const cont = r.mode==='cont' ? `
+    <div class="status" style="margin-top:8px;">→ ${daysLabel} ${r.start} 켜짐 → ${r.end} 꺼짐</div>` : '';
   return `<div class="card" style="background:#141c2e;margin-top:10px;">
     <div class="row">
       <div class="muted">규칙 ${i+1} ${active?'<b style="color:var(--on)">· 지금 가동중</b>':''}</div>
@@ -352,7 +355,7 @@ function wRuleHtml(r,i){
     <div class="seg">
       <button class="${r.mode==='cont'?'sel':''}" onclick="wSet(${i},'mode','cont')">계속 데움</button>
       <button class="${r.mode==='cycle'?'sel':''}" onclick="wSet(${i},'mode','cycle')">간격 반복</button>
-    </div>${cyc}
+    </div>${cyc}${cont}
     <label class="muted" style="display:block;margin:12px 0 5px;">현재보다</label>
     <div class="seg">
       ${[1,2,3].map(v=>`<button class="${r.offset==v?'sel':''}" onclick="wSet(${i},'offset',${v})">+${v}도</button>`).join('')}
