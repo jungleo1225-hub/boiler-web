@@ -48,6 +48,10 @@
   .zonecard.heating { border-color:var(--on); background:#17243f; }
   .ctrls2 { display:flex; gap:8px; margin-top:10px; }
   .ctrls2 .circle { flex:1; width:auto; height:46px; border-radius:12px; font-size:24px; }
+  .tmr { margin-top:8px; display:flex; align-items:center; gap:6px; }
+  .tsel { flex:1; width:100%; background:#121a2b; color:var(--txt); border:1px solid var(--line); border-radius:10px; padding:7px 8px; font-size:13px; }
+  .tleft { flex:1; font-size:13px; color:#ffd59e; }
+  .tcancel { padding:6px 10px; font-size:13px; background:#3a2230; border:1px solid #5a2d3d; color:#ffb3c6; border-radius:10px; flex:none; }
   /* 접이식 카드 */
   .chead { display:flex; align-items:center; justify-content:space-between; cursor:pointer; gap:10px; }
   .chev { color:var(--mut); font-size:18px; transition:transform .2s; flex:none; }
@@ -203,7 +207,19 @@ function zoneCard(z) {
       <button class="circle" onclick="bump(${z.order}, -1)">−</button>
       <button class="circle" onclick="bump(${z.order}, 1)">＋</button>
     </div>
+    <div class="tmr">${timerHtml(z)}</div>
   </div>`;
+}
+function timerHtml(z) {
+  const left = z.timerOffAt ? Math.max(1, Math.round((z.timerOffAt - Date.now())/60000)) : 0;
+  if (left) return `<span class="tleft">⏱ 약 ${left}분 뒤 꺼짐</span><button class="tcancel" onclick="cancelTimer(${z.order})">취소</button>`;
+  return `<select class="tsel" onchange="startTimer(${z.order}, this.value); this.value='';">
+    <option value="">⏱ 가동 후 끄기…</option>
+    <option value="30">30분 뒤 끄기</option>
+    <option value="60">1시간 뒤 끄기</option>
+    <option value="90">1시간 30분 뒤 끄기</option>
+    <option value="120">2시간 뒤 끄기</option>
+  </select>`;
 }
 
 async function load() {
@@ -213,6 +229,8 @@ async function load() {
 }
 
 window.togglePower = async (order, isOn) => { toast('전송중…'); await api('/api/power', { order, on:!isOn }); setTimeout(load, 1200); };
+window.startTimer = async (order, minutes) => { if(!minutes) return; toast('타이머 시작중…'); await api('/api/timer', { order, minutes:+minutes }); toast(`${+minutes}분 뒤 자동으로 꺼져요`); setTimeout(load, 1500); };
+window.cancelTimer = async (order) => { toast('타이머 취소…'); await api('/api/timer', { order, minutes:0 }); toast('타이머 취소, 전원 껐어요'); setTimeout(load, 1200); };
 window.bump = async (order, d) => {
   const z = zones.find(x=>x.order===order); if(!z) return;
   z.requested = Math.max(10, Math.min(40, z.requested + d));

@@ -19,9 +19,10 @@ function loadSched() {
     if (!s.notify) s.notify = { enabled: false, thresholdMin: 30, repeatMin: 30 };
     if (!s.autoStop) s.autoStop = { enabled: false, hour: 7 };
     if (!s.weekly) s.weekly = { enabled: false, rules: [] };
+    if (!s.timers) s.timers = {};
     return s;
   } catch {
-    return { enabled: false, intervalMin: 240, durationMin: 20, offset: 2, orders: [], anchor: 0, phase: 'idle', savedTemps: {}, notify: { enabled: false, thresholdMin: 30, repeatMin: 30 }, autoStop: { enabled: false, hour: 7 }, weekly: { enabled: false, rules: [] } };
+    return { enabled: false, intervalMin: 240, durationMin: 20, offset: 2, orders: [], anchor: 0, phase: 'idle', savedTemps: {}, notify: { enabled: false, thresholdMin: 30, repeatMin: 30 }, autoStop: { enabled: false, hour: 7 }, weekly: { enabled: false, rules: [] }, timers: {} };
   }
 }
 function saveSched() { fs.writeFileSync(SCHED_FILE, JSON.stringify(sched, null, 2)); }
@@ -113,8 +114,24 @@ async function weeklyTick() {
   for (const k of Object.keys(weeklyState)) if (!covered.has(+k)) delete weeklyState[k];
 }
 
+// 방별 일회성 타이머: 정해진 시각이 되면 그 방 전원을 끈다 (반복/주간과 별개)
+async function timerTick() {
+  if (!sched.timers || !Object.keys(sched.timers).length) return;
+  const nowMs = Date.now();
+  const due = Object.keys(sched.timers).filter((k) => nowMs >= sched.timers[k]);
+  if (!due.length) return;
+  const all = await commax.listBoilers().catch(() => []);
+  for (const k of due) {
+    const b = all.find((x) => x.order === +k);
+    if (b) { await commax.setBoiler(b, 'power', false).catch(() => {}); log(`방 ${k} 타이머 종료: 전원 OFF`); }
+    delete sched.timers[k];
+  }
+  saveSched();
+}
+
 async function tick() {
   await weeklyTick().catch((e) => log('weekly err', e.message));
+  await timerTick().catch((e) => log('timer err', e.message));
   // 아침 자동 종료: 밤에 켠 예약을 정한 아침 시각에 자동으로 끔
   if (sched.enabled && sched.autoStop && sched.autoStop.enabled && sched.anchor) {
     const d = new Date();
@@ -133,7 +150,7 @@ async function tick() {
   }
   if (!sched.enabled || !sched.orders.length) { sched.phase = 'idle'; return; }
   // 주간 스케줄이 맡은 방은 제외 (두 엔진이 같은 방을 동시에 건드리지 않도록)
-  const intOrders = sched.orders.filter((o) => !weeklyOwned.has(o));
+  const intOrders = sched.orders.filter((o) => !weeklyOwned.has(o) && !(o in (sched.timers || {})));
   if (!intOrders.length) { sched.phase = 'idle'; return; }
   const now = Date.now();
   const cycle = sched.intervalMin * 60000;
@@ -215,7 +232,32 @@ const server = http.createServer(async (req, res) => {
   try {
     if (u.pathname === '/api/boilers') {
       const bs = (await commax.listBoilers()).filter((b) => b.order !== 0);
+      const nowMs = Date.now();
+      for (const b of bs) { const t = sched.timers && sched.timers[b.order]; b.timerOffAt = (t && t > nowMs) ? t : 0; }
       return sendJson(res, 200, bs);
+    }
+    if (u.pathname === '/api/timer' && req.method === 'POST') {
+      const { order, minutes } = await readBody(req);
+      const o = Number(order);
+      const all = await commax.listBoilers();
+      const b = all.find((x) => x.order === o);
+      if (!b) return sendJson(res, 404, { error: 'no zone' });
+      if (!sched.timers) sched.timers = {};
+      const m = Math.max(0, Math.min(720, parseInt(minutes, 10) || 0));
+      if (m > 0) {
+        const target = Math.max(10, Math.min(40, b.current + 3));
+        await commax.setBoiler(b, 'temp', target).catch(() => {});
+        await sleep(800);
+        await commax.setBoiler(b, 'power', true).catch(() => {});
+        sched.timers[o] = Date.now() + m * 60000;
+        log(`방 ${o} 타이머 시작: ${m}분 (설정 ${target}℃, 전원 ON)`);
+      } else {
+        delete sched.timers[o];
+        await commax.setBoiler(b, 'power', false).catch(() => {});
+        log(`방 ${o} 타이머 취소/종료: 전원 OFF`);
+      }
+      saveSched();
+      return sendJson(res, 200, { ok: true, offAt: sched.timers[o] || 0 });
     }
     if (u.pathname === '/api/power' && req.method === 'POST') {
       const { order, on } = await readBody(req);
