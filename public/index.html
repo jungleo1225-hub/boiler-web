@@ -187,6 +187,7 @@
 
 <script>
 let zones = [], sel = new Set(), interval = 240, dur = 20, offset = 2, autoStopOn = false, autoStopHour = 7;
+let schedAnchor = 0, schedEnabled = false, schedDirty = false; // 미리보기: 가동중이면 anchor 기준, 설정 바꾸면 '지금 켜면'
 
 const $ = (s) => document.querySelector(s);
 const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'), 1600); };
@@ -244,20 +245,28 @@ let _prevKey='';
 function updateSchedPreview(){
   const el=$('#schedPreview'); if(!el) return;
   const iv=Math.max(5,+interval||240);
-  const now=new Date(); const base=now.getHours()*60+now.getMinutes();
-  const key=base+'/'+iv+'/'+dur; if(key===_prevKey) return; _prevKey=key; // 분/설정 바뀔 때만 갱신
+  let base, lead;
+  if(schedEnabled && schedAnchor && !schedDirty){
+    // 이미 가동중 + 설정 안 바꿈 → 실제 저장된 기준(anchor)으로
+    const a=new Date(schedAnchor); base=a.getHours()*60+a.getMinutes(); lead='가동 시각';
+  } else {
+    // 꺼져있거나 설정 변경중 → 지금 켜면 기준(현재 시각)
+    const now=new Date(); base=now.getHours()*60+now.getMinutes(); lead='지금 켜면';
+  }
+  const key=lead+'/'+base+'/'+iv+'/'+dur; if(key===_prevKey) return; _prevKey=key;
   const n=Math.max(1,Math.ceil(1440/iv));
   const times=[]; for(let k=0;k<n;k++) times.push(fmtHM(base+k*iv));
   const shown = times.length>12 ? times.slice(0,12).join(', ')+' …' : times.join(', ');
-  el.textContent=`→ 지금 켜면 하루 ${n}회 · ${shown} (각 ${dur}분)`;
+  el.textContent=`→ ${lead} 하루 ${n}회 · ${shown} (각 ${dur}분)`;
 }
-seg('#intervalSeg', v=>{interval=v; updateSchedPreview();}); seg('#durSeg', v=>{dur=v; updateSchedPreview();}); seg('#offsetSeg', v=>offset=v); seg('#autoStopSeg', v=>autoStopHour=v);
-$('#autoStopToggle').onclick=()=>{ autoStopOn=!autoStopOn; const b=$('#autoStopToggle'); b.textContent=autoStopOn?'켜짐':'꺼짐'; b.className='pow '+(autoStopOn?'on':'off'); };
+seg('#intervalSeg', v=>{interval=v; schedDirty=true; updateSchedPreview();}); seg('#durSeg', v=>{dur=v; schedDirty=true; updateSchedPreview();}); seg('#offsetSeg', v=>{offset=v; schedDirty=true;}); seg('#autoStopSeg', v=>{autoStopHour=v; schedDirty=true;});
+$('#autoStopToggle').onclick=()=>{ autoStopOn=!autoStopOn; schedDirty=true; const b=$('#autoStopToggle'); b.textContent=autoStopOn?'켜짐':'꺼짐'; b.className='pow '+(autoStopOn?'on':'off'); };
 
 async function loadSched() {
   const s = await api('/api/schedule');
   interval=s.intervalMin; dur=s.durationMin; offset=(s.offset==null?2:s.offset); sel=new Set(s.orders||[]);
   autoStopOn=!!(s.autoStop&&s.autoStop.enabled); autoStopHour=(s.autoStop&&s.autoStop.hour!=null)?s.autoStop.hour:7;
+  schedEnabled=!!s.enabled; schedAnchor=s.anchor||0; schedDirty=false;
   $('#intervalSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===interval));
   $('#durSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===dur));
   $('#offsetSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===offset));
@@ -282,9 +291,10 @@ function renderSchedStatus(s) {
 $('#saveBtn').onclick = async () => {
   if (!sel.size) return toast('방을 하나 이상 선택하세요');
   const s = await api('/api/schedule', { enabled:true, intervalMin:interval, durationMin:dur, offset, autoStopEnabled:autoStopOn, autoStopHour, orders:[...sel] });
+  schedEnabled=!!s.enabled; schedAnchor=s.anchor||0; schedDirty=false; updateSchedPreview();
   renderSchedStatus(s); toast('예약 시작! 바로 가동됩니다'); setTimeout(load, 2500);
 };
-$('#stopBtn').onclick = async () => { const s=await api('/api/schedule',{enabled:false,intervalMin:interval,durationMin:dur,offset,autoStopEnabled:autoStopOn,autoStopHour,orders:[...sel]}); renderSchedStatus(s); toast('예약 꺼짐'); setTimeout(load, 2000); };
+$('#stopBtn').onclick = async () => { const s=await api('/api/schedule',{enabled:false,intervalMin:interval,durationMin:dur,offset,autoStopEnabled:autoStopOn,autoStopHour,orders:[...sel]}); schedEnabled=false; schedAnchor=0; schedDirty=false; updateSchedPreview(); renderSchedStatus(s); toast('예약 꺼짐'); setTimeout(load, 2000); };
 
 async function loadVer(){ try{ const v=await api('/api/version'); $('#ver').textContent='버전 '+v.version; }catch{ $('#ver').textContent='버전 정보 없음'; } }
 $('#updBtn').onclick = async () => {
@@ -404,7 +414,7 @@ async function loadWeekly(){ const s=await api('/api/weekly'); weekly={ enabled:
 loadVer();
 setInterval(()=>{ $('#clock').textContent=new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}); updateSchedPreview(); }, 1000);
 loadSched().then(loadWeekly);
-setInterval(async()=>{ renderSchedStatus(await api('/api/schedule')); }, 30000);
+setInterval(async()=>{ const s=await api('/api/schedule'); if(!schedDirty){ schedEnabled=!!s.enabled; schedAnchor=s.anchor||0; updateSchedPreview(); } renderSchedStatus(s); }, 30000);
 setInterval(()=>{ if(weekly.rules.length) renderWeekly(); }, 30000);
 setInterval(load, 60000);
 </script>
