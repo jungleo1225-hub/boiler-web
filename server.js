@@ -232,14 +232,17 @@ async function monitor() {
   const thr = sched.notify.thresholdMin, rep = sched.notify.repeatMin;
   for (const b of all) {
     if (b.order === 0) continue;
-    const scheduledNow = sched.enabled && sched.phase === 'running' && sched.orders.includes(b.order);
-    if (b.power === 'on' && !scheduledNow) {
+    // 예약으로 관리 중인 방(반복·주간·타이머)은 깜빡 알림 대상이 아님
+    const managed = (sched.enabled && sched.orders.includes(b.order)) || weeklyOwned.has(b.order) || (b.order in (sched.timers || {}));
+    // 실제 가열 중 = 전원 ON 이면서 설정온도 > 현재온도 (설정 ≤ 현재면 전원만 켜져있고 안 탐)
+    const heating = b.power === 'on' && Number(b.requested) > Number(b.current);
+    if (heating && !managed) {
       if (!onSince[b.order]) onSince[b.order] = now;
       const mins = (now - onSince[b.order]) / 60000;
       if (mins >= thr && (!lastNotify[b.order] || (now - lastNotify[b.order]) / 60000 >= rep)) {
         lastNotify[b.order] = now;
-        sendNotification('🔥 보일러 켜짐', `${b.zoneName} 보일러가 ${Math.floor(mins)}분째 켜져 있어요. 끄는 걸 잊으셨나요?`);
-        log(`알림: ${b.zoneName} ${Math.floor(mins)}분째 가동중`);
+        sendNotification('🔥 보일러 가열 중', `${b.zoneName} 보일러가 ${Math.floor(mins)}분째 가열 중이에요. 끄는 걸 잊으셨나요?`);
+        log(`알림: ${b.zoneName} ${Math.floor(mins)}분째 가열 중`);
       }
     } else {
       delete onSince[b.order];
