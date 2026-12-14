@@ -222,7 +222,15 @@ window.bump = async (order, d) => {
 window.toggleSel = (order) => { sel.has(order)?sel.delete(order):sel.add(order); $('#schedZones').querySelectorAll('.chip').forEach((c,i)=>c.classList.toggle('sel', sel.has(zones[i].order))); };
 
 function seg(id, set) { $(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{ $(id).querySelectorAll('button').forEach(x=>x.classList.remove('sel')); b.classList.add('sel'); set(+b.dataset.v); }); }
-function updateSchedPreview(){ const el=$('#schedPreview'); if(el) el.textContent=`→ ${interval/60}시간마다 ${dur}분씩 · 하루 약 ${Math.round(1440/interval)}회 가동`; }
+function updateSchedPreview(){
+  const el=$('#schedPreview'); if(!el) return;
+  const iv=Math.max(5,+interval||240);
+  const now=new Date(); const base=now.getHours()*60+now.getMinutes();
+  const n=Math.max(1,Math.ceil(1440/iv));
+  const times=[]; for(let k=0;k<n;k++) times.push(fmtHM(base+k*iv));
+  const shown = times.length>12 ? times.slice(0,12).join(', ')+' …' : times.join(', ');
+  el.textContent=`→ 지금 켜면 하루 ${n}회 · ${shown} (각 ${dur}분)`;
+}
 seg('#intervalSeg', v=>{interval=v; updateSchedPreview();}); seg('#durSeg', v=>{dur=v; updateSchedPreview();}); seg('#offsetSeg', v=>offset=v); seg('#autoStopSeg', v=>autoStopHour=v);
 $('#autoStopToggle').onclick=()=>{ autoStopOn=!autoStopOn; const b=$('#autoStopToggle'); b.textContent=autoStopOn?'켜짐':'꺼짐'; b.className='pow '+(autoStopOn?'on':'off'); };
 
