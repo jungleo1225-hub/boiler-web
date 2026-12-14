@@ -14,12 +14,12 @@
   .row { display:flex; align-items:center; justify-content:space-between; gap:10px; }
   .zone { font-size:17px; font-weight:600; }
   .temp { font-size:13px; color:var(--mut); margin-top:3px; }
-  .big { font-size:30px; font-weight:700; min-width:64px; text-align:center; }
+  .big { font-size:34px; font-weight:700; min-width:64px; text-align:center; }
   .big small { font-size:14px; color:var(--mut); font-weight:400; }
   button { font:inherit; color:var(--txt); background:#26324c; border:1px solid var(--line); border-radius:12px; padding:10px 14px; cursor:pointer; white-space:nowrap; }
   button:active { transform:scale(.96); }
   .circle { width:46px; height:46px; border-radius:50%; font-size:22px; padding:0; }
-  .pow { border-radius:999px; padding:8px 16px; font-weight:600; }
+  .pow { border-radius:999px; padding:9px 18px; font-weight:600; font-size:15px; }
   .pow.on { background:var(--on); border-color:var(--on); }
   .pow.off { background:#3a2230; border-color:#5a2d3d; color:#ffb3c6; }
   .ctrls { display:flex; align-items:center; gap:10px; margin-top:14px; }
@@ -39,6 +39,23 @@
   .seg { display:flex; gap:8px; }
   .seg button { flex:1; padding:10px 4px; }
   .seg button.sel { background:var(--on); border-color:var(--on); }
+  /* 방 카드 2칸 + 켜진 방 강조 */
+  #zones { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px; }
+  #zones .card { margin-bottom:0; padding:14px; }
+  .zonecard .zone { font-size:16px; }
+  .zonecard .temp { font-size:12px; margin-top:2px; }
+  .zonecard .big { font-size:34px; margin:8px 0 2px; }
+  .zonecard.heating { border-color:var(--on); background:#17243f; }
+  .ctrls2 { display:flex; gap:8px; margin-top:10px; }
+  .ctrls2 .circle { flex:1; width:auto; height:46px; border-radius:12px; font-size:24px; }
+  /* 접이식 카드 */
+  .chead { display:flex; align-items:center; justify-content:space-between; cursor:pointer; gap:10px; }
+  .chev { color:var(--mut); font-size:18px; transition:transform .2s; flex:none; }
+  .collapsible.open .chev { transform:rotate(180deg); }
+  .collapsible .cbody { display:none; }
+  .collapsible.open .cbody { display:block; }
+  .cstate { font-size:12px; font-weight:600; color:var(--mut); margin-left:6px; padding:2px 9px; border-radius:999px; background:#121a2b; border:1px solid var(--line); vertical-align:middle; }
+  .cstate.on { color:#9be3b4; border-color:#2e5a40; background:#1f3a2a; }
 </style>
 </head>
 <body>
@@ -61,14 +78,12 @@
 
 <div id="zones"></div>
 
-<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-  <div><div class="zone" style="font-size:15px;">앱 업데이트</div>
-    <div class="muted" id="ver">버전 확인중…</div></div>
-  <button id="updBtn" class="pow" style="background:#1f3a2a;border-color:#2e5a40;color:#9be3b4;">업데이트 확인</button>
-</div>
-
-<div class="card sched">
-  <div class="zone">⏱ 반복 예약</div>
+<div class="card sched collapsible" id="cSched">
+  <div class="chead" onclick="toggleCard(this)">
+    <div class="zone">⏱ 반복 예약 <span class="cstate" id="schedState">꺼짐</span></div>
+    <span class="chev">▾</span>
+  </div>
+  <div class="cbody">
   <div class="muted">설정한 간격마다 데우고, 쉬는 동안엔 전원은 켠 채 온도만 2도 낮춥니다. (한파 동파 방지)</div>
 
   <label>몇 시간마다?</label>
@@ -111,22 +126,34 @@
   <button class="save" id="saveBtn">예약 저장하고 켜기</button>
   <button class="save" id="stopBtn" style="background:#3a2230;border-color:#5a2d3d;color:#ffb3c6;display:none;">예약 끄기</button>
   <div class="status" id="schedStatus" style="display:none;"></div>
+  </div>
 </div>
 
-<div class="card sched">
-  <div class="row">
-    <div class="zone">📅 주간 스케줄</div>
+<div class="card sched collapsible" id="cWeekly">
+  <div class="chead" onclick="toggleCard(this)">
+    <div class="zone">📅 주간 스케줄 <span class="cstate" id="wState">꺼짐</span></div>
+    <span class="chev">▾</span>
+  </div>
+  <div class="cbody">
+  <div class="row" style="margin-bottom:8px;">
+    <span class="muted">자동 실행</span>
     <button id="wToggle" class="pow off">꺼짐</button>
   </div>
   <div class="muted">요일·시간표를 한 번 짜두면 매번 예약 안 걸어도 자동으로 돌아가요. 시간대 밖에는 저온 유지(동파 방지). 이 방들은 위 반복예약보다 우선합니다.</div>
   <div id="wRules"></div>
   <button class="save" id="wAdd" style="background:#26324c;border-color:var(--line);margin-top:12px;">➕ 규칙 추가</button>
   <button class="save" id="wSave">주간 스케줄 저장</button>
+  </div>
 </div>
 
-<div class="card sched">
-  <div class="row">
-    <div class="zone">🔔 깜빡 알림</div>
+<div class="card sched collapsible" id="cNotify">
+  <div class="chead" onclick="toggleCard(this)">
+    <div class="zone">🔔 깜빡 알림 <span class="cstate" id="notifyState">꺼짐</span></div>
+    <span class="chev">▾</span>
+  </div>
+  <div class="cbody">
+  <div class="row" style="margin-bottom:8px;">
+    <span class="muted">자동 실행</span>
     <button id="notifyToggle" class="pow off">꺼짐</button>
   </div>
   <div class="muted">수동으로 켠 보일러가 오래 켜져 있으면 폰 알림으로 알려줘요.</div>
@@ -137,6 +164,18 @@
     <button data-v="90">1시간 반</button>
   </div>
   <div class="status" id="notifyHint" style="display:none;">⚠️ 알림을 받으려면 폰에 <b>Termux:API</b> 앱 설치 + <b>pkg install termux-api</b> 가 필요해요.</div>
+  </div>
+</div>
+
+<div class="card collapsible" id="cUpdate">
+  <div class="chead" onclick="toggleCard(this)">
+    <div class="zone" style="font-size:15px;">⚙️ 앱 업데이트</div>
+    <span class="chev">▾</span>
+  </div>
+  <div class="cbody">
+  <div class="muted" id="ver">버전 확인중…</div>
+  <button id="updBtn" class="pow" style="background:#1f3a2a;border-color:#2e5a40;color:#9be3b4;margin-top:10px;">업데이트 확인</button>
+  </div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -148,16 +187,19 @@ const $ = (s) => document.querySelector(s);
 const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'), 1600); };
 const api = (p, body) => fetch(p, body ? { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) } : {}).then(r=>r.json());
 
+window.toggleCard = (el) => el.closest('.collapsible').classList.toggle('open');
+
 function zoneCard(z) {
-  return `<div class="card" data-order="${z.order}">
+  const on = z.power==='on';
+  return `<div class="card zonecard ${on?'heating':''}" data-order="${z.order}">
     <div class="row">
-      <div><div class="zone">${z.zoneName}</div>
-        <div class="temp">현재 ${z.current}℃ · 설정 ${z.requested}℃</div></div>
-      <button class="pow ${z.power}" onclick="togglePower(${z.order}, ${z.power==='on'})">${z.power==='on'?'켜짐':'꺼짐'}</button>
+      <div class="zone">${on?'🔥 ':''}${z.zoneName}</div>
+      <button class="pow ${z.power}" onclick="togglePower(${z.order}, ${on})">${on?'켜짐':'꺼짐'}</button>
     </div>
-    <div class="ctrls">
+    <div class="temp">현재 ${z.current}℃ · 설정 ${z.requested}℃</div>
+    <div class="big">${z.requested}<small>℃</small></div>
+    <div class="ctrls2">
       <button class="circle" onclick="bump(${z.order}, -1)">−</button>
-      <div class="big">${z.requested}<small>℃</small></div>
       <button class="circle" onclick="bump(${z.order}, 1)">＋</button>
     </div>
   </div>`;
@@ -196,6 +238,7 @@ async function loadSched() {
 }
 function renderSchedStatus(s) {
   $('#stopBtn').style.display = s.enabled ? 'block':'none';
+  { const st=$('#schedState'); if(st){ st.textContent=s.enabled?(s.info&&s.info.running?'가동중':'켜짐'):'꺼짐'; st.className='cstate'+(s.enabled?' on':''); } }
   const el=$('#schedStatus');
   if (s.enabled && s.info) {
     el.style.display='block';
@@ -236,6 +279,7 @@ async function saveNotify(){ const s=await api('/api/notify',{enabled:notifyOn, 
 function renderNotify(s){
   notifyOn=s.enabled; thr=s.thresholdMin;
   const b=$('#notifyToggle'); b.textContent=notifyOn?'켜짐':'꺼짐'; b.className='pow '+(notifyOn?'on':'off');
+  { const st=$('#notifyState'); if(st){ st.textContent=notifyOn?'켜짐':'꺼짐'; st.className='cstate'+(notifyOn?' on':''); } }
   $('#thrSeg').querySelectorAll('button').forEach(x=>x.classList.toggle('sel',+x.dataset.v===thr));
   $('#notifyHint').style.display=notifyOn?'block':'none';
 }
@@ -295,6 +339,7 @@ function wRuleHtml(r,i){
 }
 function renderWeekly(){
   const b=$('#wToggle'); b.textContent=weekly.enabled?'켜짐':'꺼짐'; b.className='pow '+(weekly.enabled?'on':'off');
+  { const st=$('#wState'); if(st){ st.textContent=weekly.enabled?'켜짐':'꺼짐'; st.className='cstate'+(weekly.enabled?' on':''); } }
   $('#wRules').innerHTML = weekly.rules.length ? weekly.rules.map(wRuleHtml).join('') : '<div class="muted" style="margin-top:10px;">규칙이 없어요. 아래 "➕ 규칙 추가"로 만들어보세요.</div>';
 }
 window.wDay=(i,d)=>{ const a=weekly.rules[i].days; const k=a.indexOf(d); k<0?a.push(d):a.splice(k,1); renderWeekly(); };
