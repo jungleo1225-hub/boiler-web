@@ -120,10 +120,9 @@ async function timerTick() {
   const nowMs = Date.now();
   const due = Object.keys(sched.timers).filter((k) => nowMs >= sched.timers[k]);
   if (!due.length) return;
-  const all = await commax.listBoilers().catch(() => []);
   for (const k of due) {
-    const b = all.find((x) => x.order === +k);
-    if (b) { await commax.setBoiler(b, 'power', false).catch(() => {}); log(`방 ${k} 타이머 종료: 전원 OFF`); }
+    await runOff([+k]); // 전원은 유지하고 현재-2도로 낮춤 (다른 설정과 동일, 동파방지)
+    log(`방 ${k} 타이머 종료: 현재-${IDLE_DROP}도 (전원 유지)`);
     delete sched.timers[k];
   }
   saveSched();
@@ -253,8 +252,8 @@ const server = http.createServer(async (req, res) => {
         log(`방 ${o} 타이머 시작: ${m}분 (설정 ${target}℃, 전원 ON)`);
       } else {
         delete sched.timers[o];
-        await commax.setBoiler(b, 'power', false).catch(() => {});
-        log(`방 ${o} 타이머 취소/종료: 전원 OFF`);
+        await runOff([o]); // 전원 유지, 현재-2도 (다른 설정과 동일)
+        log(`방 ${o} 타이머 취소: 현재-${IDLE_DROP}도 (전원 유지)`);
       }
       saveSched();
       return sendJson(res, 200, { ok: true, offAt: sched.timers[o] || 0 });

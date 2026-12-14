@@ -230,7 +230,7 @@ async function load() {
 
 window.togglePower = async (order, isOn) => { toast('전송중…'); await api('/api/power', { order, on:!isOn }); setTimeout(load, 1200); };
 window.startTimer = async (order, minutes) => { if(!minutes) return; toast('타이머 시작중…'); await api('/api/timer', { order, minutes:+minutes }); toast(`${+minutes}분 뒤 자동으로 꺼져요`); setTimeout(load, 1500); };
-window.cancelTimer = async (order) => { toast('타이머 취소…'); await api('/api/timer', { order, minutes:0 }); toast('타이머 취소, 전원 껐어요'); setTimeout(load, 1200); };
+window.cancelTimer = async (order) => { toast('타이머 취소…'); await api('/api/timer', { order, minutes:0 }); toast('타이머 해제, 온도 낮췄어요'); setTimeout(load, 1200); };
 window.bump = async (order, d) => {
   const z = zones.find(x=>x.order===order); if(!z) return;
   z.requested = Math.max(10, Math.min(40, z.requested + d));
