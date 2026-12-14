@@ -240,10 +240,12 @@ window.bump = async (order, d) => {
 window.toggleSel = (order) => { sel.has(order)?sel.delete(order):sel.add(order); $('#schedZones').querySelectorAll('.chip').forEach((c,i)=>c.classList.toggle('sel', sel.has(zones[i].order))); };
 
 function seg(id, set) { $(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{ $(id).querySelectorAll('button').forEach(x=>x.classList.remove('sel')); b.classList.add('sel'); set(+b.dataset.v); }); }
+let _prevKey='';
 function updateSchedPreview(){
   const el=$('#schedPreview'); if(!el) return;
   const iv=Math.max(5,+interval||240);
   const now=new Date(); const base=now.getHours()*60+now.getMinutes();
+  const key=base+'/'+iv+'/'+dur; if(key===_prevKey) return; _prevKey=key; // 분/설정 바뀔 때만 갱신
   const n=Math.max(1,Math.ceil(1440/iv));
   const times=[]; for(let k=0;k<n;k++) times.push(fmtHM(base+k*iv));
   const shown = times.length>12 ? times.slice(0,12).join(', ')+' …' : times.join(', ');
@@ -400,7 +402,7 @@ $('#wSave').onclick=async()=>{
 async function loadWeekly(){ const s=await api('/api/weekly'); weekly={ enabled:!!s.enabled, rules:Array.isArray(s.rules)?s.rules:[] }; renderWeekly(); }
 
 loadVer();
-setInterval(()=>{ $('#clock').textContent=new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}); }, 1000);
+setInterval(()=>{ $('#clock').textContent=new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}); updateSchedPreview(); }, 1000);
 loadSched().then(loadWeekly);
 setInterval(async()=>{ renderSchedStatus(await api('/api/schedule')); }, 30000);
 setInterval(()=>{ if(weekly.rules.length) renderWeekly(); }, 30000);
