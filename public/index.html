@@ -82,6 +82,17 @@
 
 <div id="zones"></div>
 
+<div class="card sched collapsible open" id="cSummary">
+  <div class="chead" onclick="toggleCard(this)">
+    <div class="zone">📋 현재 예약 요약 <span class="cstate" id="summaryState">없음</span></div>
+    <span class="chev">▾</span>
+  </div>
+  <div class="cbody">
+  <div class="muted" style="margin-bottom:8px;">지금 각 방이 어떤 예약으로 돌아가는지 보여줘요. 한 방에 여러 개가 겹치면 ⚠️ 로 알려드려요.</div>
+  <div id="summaryBox"></div>
+  </div>
+</div>
+
 <div class="card sched collapsible" id="cSched">
   <div class="chead" onclick="toggleCard(this)">
     <div class="zone">⏱ 반복 예약 <span class="cstate" id="schedState">꺼짐</span></div>
@@ -256,6 +267,39 @@ async function load() {
   zones = await api('/api/boilers');
   $('#zones').innerHTML = zones.map(zoneCard).join('');
   $('#schedZones').innerHTML = zones.map(z=>`<div class="chip ${sel.has(z.order)?'sel':''}" onclick="toggleSel(${z.order})">${z.zoneName}</div>`).join('');
+  renderSummary();
+}
+
+// 각 방이 지금 어떤 예약으로 제어되는지
+function controlOf(order){
+  const src=[];
+  if(schedEnabled && sel.has(order)) src.push('반복예약');
+  if(weekly.enabled && weekly.rules.some(r=>Array.isArray(r.orders)&&r.orders.includes(order))) src.push('주간');
+  const z=zones.find(x=>x.order===order);
+  if(z && z.timerOffAt) src.push('타이머');
+  return src;
+}
+function renderSummary(){
+  const box=$('#summaryBox'); if(!box) return;
+  if(!zones.length){ box.innerHTML='<div class="muted">방 정보를 불러오는 중…</div>'; return; }
+  let anyDup=false, anySet=false;
+  const rows=zones.map(z=>{
+    const src=controlOf(z.order); const dup=src.length>=2; if(dup)anyDup=true; if(src.length)anySet=true;
+    const label = src.length ? src.join(' + ') : '예약 없음';
+    return `<div class="row" style="padding:7px 0;border-bottom:1px solid var(--line);">
+      <span>${z.zoneName}</span>
+      <span style="font-size:13px;${dup?'color:#ffb3c6;font-weight:600;':(src.length?'color:#9be3b4;':'color:var(--mut);')}">${label}${dup?' ⚠️ 중복':''}</span>
+    </div>`;
+  }).join('');
+  box.innerHTML = rows + (anyDup?'<div class="status" style="margin-top:10px;color:#ffb3c6;">⚠️ 한 방에 예약이 겹쳐 있어요. 겹친 방은 하나만 남기는 걸 권장해요 (반복예약 선택 해제 또는 주간 규칙 삭제).</div>':'');
+  const st=$('#summaryState'); if(st){ st.textContent=anyDup?'중복 있음':(anySet?'설정됨':'없음'); st.className='cstate'+(anyDup?'':(anySet?' on':'')); }
+}
+
+// 반복예약 선택과 주간 규칙이 겹치는 방 이름들
+function overlapNames(){
+  if(!weekly.enabled) return [];
+  const wk=new Set(); weekly.rules.forEach(r=>(r.orders||[]).forEach(o=>wk.add(o)));
+  return [...sel].filter(o=>wk.has(o)).map(o=>{ const z=zones.find(x=>x.order===o); return z?z.zoneName:('방'+o); });
 }
 
 window.togglePower = async (order, isOn) => { toast('전송중…'); await api('/api/power', { order, on:!isOn }); setTimeout(load, 1200); };
@@ -319,6 +363,7 @@ function renderSchedStatus(s) {
 
 $('#saveBtn').onclick = async () => {
   if (!sel.size) return toast('방을 하나 이상 선택하세요');
+  { const ov=overlapNames(); if(ov.length && !confirm(`${ov.join(', ')} 방이 주간 스케줄과 겹쳐요.\n저장하면 그 방은 주간 스케줄이 우선 적용돼요. 계속할까요?`)) return; }
   const s = await api('/api/schedule', { enabled:true, intervalMin:interval, durationMin:dur, offset, autoStopEnabled:autoStopOn, autoStopHour, orders:[...sel] });
   schedEnabled=!!s.enabled; schedAnchor=s.anchor||0; schedDirty=false; updateSchedPreview();
   renderSchedStatus(s); toast('예약 시작! 바로 가동됩니다'); setTimeout(load, 2500);
@@ -444,10 +489,11 @@ $('#wAdd').onclick=()=>{ weekly.rules.push({ days:[1,2,3,4,5], start:'18:00', en
 $('#wToggle').onclick=()=>{ weekly.enabled=!weekly.enabled; renderWeekly(); };
 $('#wSave').onclick=async()=>{
   for(const r of weekly.rules){ if(!r.days.length) return toast('요일을 선택하세요'); if(!r.orders.length) return toast('방을 선택하세요'); }
+  if(schedEnabled && weekly.enabled){ const ov=overlapNames(); if(ov.length && !confirm(`${ov.join(', ')} 방이 반복예약과 겹쳐요.\n주간 스케줄이 우선 적용돼요. 계속할까요?`)) return; }
   const s=await api('/api/weekly', { enabled:weekly.enabled, rules:weekly.rules });
   weekly=s; renderWeekly(); toast('주간 스케줄 저장됨'); setTimeout(load,2000);
 };
-async function loadWeekly(){ const s=await api('/api/weekly'); weekly={ enabled:!!s.enabled, rules:Array.isArray(s.rules)?s.rules:[] }; renderWeekly(); }
+async function loadWeekly(){ const s=await api('/api/weekly'); weekly={ enabled:!!s.enabled, rules:Array.isArray(s.rules)?s.rules:[] }; renderWeekly(); renderSummary(); }
 
 loadVer();
 setInterval(()=>{ $('#clock').textContent=new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}); updateSchedPreview(); }, 1000);
