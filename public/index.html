@@ -25,7 +25,9 @@
   .ctrls { display:flex; align-items:center; gap:10px; margin-top:14px; }
   .sched label { display:block; margin:12px 0 5px; font-size:14px; color:var(--mut); }
   .sched input[type=number]{ width:90px; }
-  input { background:#121a2b; color:var(--txt); border:1px solid var(--line); border-radius:10px; padding:9px 11px; font:inherit; }
+  input, select { background:#121a2b; color:var(--txt); border:1px solid var(--line); border-radius:10px; padding:9px 11px; font:inherit; }
+  .seg select { flex:1; }
+  input[type=time] { flex:1; }
   .chips { display:flex; flex-wrap:wrap; gap:8px; }
   .chip { padding:8px 13px; border-radius:999px; border:1px solid var(--line); background:#121a2b; }
   .chip.sel { background:var(--on); border-color:var(--on); }
@@ -109,6 +111,17 @@
   <button class="save" id="saveBtn">예약 저장하고 켜기</button>
   <button class="save" id="stopBtn" style="background:#3a2230;border-color:#5a2d3d;color:#ffb3c6;display:none;">예약 끄기</button>
   <div class="status" id="schedStatus" style="display:none;"></div>
+</div>
+
+<div class="card sched">
+  <div class="row">
+    <div class="zone">📅 주간 스케줄</div>
+    <button id="wToggle" class="pow off">꺼짐</button>
+  </div>
+  <div class="muted">요일·시간표를 한 번 짜두면 매번 예약 안 걸어도 자동으로 돌아가요. 시간대 밖에는 저온 유지(동파 방지). 이 방들은 위 반복예약보다 우선합니다.</div>
+  <div id="wRules"></div>
+  <button class="save" id="wAdd" style="background:#26324c;border-color:var(--line);margin-top:12px;">➕ 규칙 추가</button>
+  <button class="save" id="wSave">주간 스케줄 저장</button>
 </div>
 
 <div class="card sched">
@@ -229,10 +242,80 @@ function renderNotify(s){
 $('#notifyToggle').onclick=async()=>{ notifyOn=!notifyOn; await saveNotify(); toast(notifyOn?'알림 켜짐':'알림 꺼짐'); };
 api('/api/notify').then(renderNotify);
 
+// ===== 주간 스케줄 =====
+let weekly = { enabled:false, rules:[] };
+const DOW = ['일','월','화','수','목','금','토'];
+const tmin = (s)=>{ const [a,b]=String(s||'0:0').split(':').map(Number); return (a||0)*60+(b||0); };
+function wActive(r){
+  const n=new Date(), d=n.getDay(), cur=n.getHours()*60+n.getMinutes();
+  if(!r.days.includes(d)) return false;
+  const s=tmin(r.start), e=tmin(r.end);
+  const inWin = s===e?false:(s<e?(cur>=s&&cur<e):(cur>=s||cur<e));
+  if(!inWin) return false;
+  if(r.mode==='cycle'){ let into=cur-s; if(into<0)into+=1440; return (into%r.intervalMin)<r.durationMin; }
+  return true;
+}
+function wRuleHtml(r,i){
+  const dayChips = DOW.map((nm,d)=>`<div class="chip ${r.days.includes(d)?'sel':''}" onclick="wDay(${i},${d})">${nm}</div>`).join('');
+  const roomChips = zones.map(z=>`<div class="chip ${r.orders.includes(z.order)?'sel':''}" onclick="wRoom(${i},${z.order})">${z.zoneName}</div>`).join('');
+  const active = weekly.enabled && wActive(r);
+  const cyc = r.mode==='cycle' ? `
+    <div class="seg" style="margin-top:8px;">
+      <select onchange="wSet(${i},'intervalMin',+this.value)">${[120,180,240,360].map(v=>`<option value="${v}" ${r.intervalMin==v?'selected':''}>${v/60}시간마다</option>`).join('')}</select>
+      <select onchange="wSet(${i},'durationMin',+this.value)">${[10,15,20,30].map(v=>`<option value="${v}" ${r.durationMin==v?'selected':''}>${v}분</option>`).join('')}</select>
+    </div>` : '';
+  return `<div class="card" style="background:#141c2e;margin-top:10px;">
+    <div class="row">
+      <div class="muted">규칙 ${i+1} ${active?'<b style="color:var(--on)">· 지금 가동중</b>':''}</div>
+      <button onclick="wDel(${i})" style="padding:5px 10px;background:#3a2230;border-color:#5a2d3d;color:#ffb3c6;">삭제</button>
+    </div>
+    <label class="muted" style="display:block;margin:10px 0 5px;">요일</label>
+    <div class="chips">${dayChips}</div>
+    <div class="seg" style="margin-top:6px;">
+      <button onclick="wQuick(${i},'wd')">평일</button><button onclick="wQuick(${i},'we')">주말</button><button onclick="wQuick(${i},'all')">매일</button>
+    </div>
+    <label class="muted" style="display:block;margin:12px 0 5px;">시간</label>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <input type="time" value="${r.start}" onchange="wSet(${i},'start',this.value)">
+      <span class="muted">~</span>
+      <input type="time" value="${r.end}" onchange="wSet(${i},'end',this.value)">
+    </div>
+    <label class="muted" style="display:block;margin:12px 0 5px;">방</label>
+    <div class="chips">${roomChips}</div>
+    <label class="muted" style="display:block;margin:12px 0 5px;">가동 방식</label>
+    <div class="seg">
+      <button class="${r.mode==='cont'?'sel':''}" onclick="wSet(${i},'mode','cont')">계속 데움</button>
+      <button class="${r.mode==='cycle'?'sel':''}" onclick="wSet(${i},'mode','cycle')">간격 반복</button>
+    </div>${cyc}
+    <label class="muted" style="display:block;margin:12px 0 5px;">현재보다</label>
+    <div class="seg">
+      ${[1,2,3].map(v=>`<button class="${r.offset==v?'sel':''}" onclick="wSet(${i},'offset',${v})">+${v}도</button>`).join('')}
+    </div>
+  </div>`;
+}
+function renderWeekly(){
+  const b=$('#wToggle'); b.textContent=weekly.enabled?'켜짐':'꺼짐'; b.className='pow '+(weekly.enabled?'on':'off');
+  $('#wRules').innerHTML = weekly.rules.length ? weekly.rules.map(wRuleHtml).join('') : '<div class="muted" style="margin-top:10px;">규칙이 없어요. 아래 "➕ 규칙 추가"로 만들어보세요.</div>';
+}
+window.wDay=(i,d)=>{ const a=weekly.rules[i].days; const k=a.indexOf(d); k<0?a.push(d):a.splice(k,1); renderWeekly(); };
+window.wQuick=(i,p)=>{ weekly.rules[i].days = p==='wd'?[1,2,3,4,5]:p==='we'?[0,6]:[0,1,2,3,4,5,6]; renderWeekly(); };
+window.wRoom=(i,o)=>{ const a=weekly.rules[i].orders; const k=a.indexOf(o); k<0?a.push(o):a.splice(k,1); renderWeekly(); };
+window.wSet=(i,f,v)=>{ weekly.rules[i][f]=v; renderWeekly(); };
+window.wDel=(i)=>{ weekly.rules.splice(i,1); renderWeekly(); };
+$('#wAdd').onclick=()=>{ weekly.rules.push({ days:[1,2,3,4,5], start:'18:00', end:'22:00', orders:[], offset:2, mode:'cont', intervalMin:240, durationMin:20 }); renderWeekly(); };
+$('#wToggle').onclick=()=>{ weekly.enabled=!weekly.enabled; renderWeekly(); };
+$('#wSave').onclick=async()=>{
+  for(const r of weekly.rules){ if(!r.days.length) return toast('요일을 선택하세요'); if(!r.orders.length) return toast('방을 선택하세요'); }
+  const s=await api('/api/weekly', { enabled:weekly.enabled, rules:weekly.rules });
+  weekly=s; renderWeekly(); toast('주간 스케줄 저장됨'); setTimeout(load,2000);
+};
+async function loadWeekly(){ const s=await api('/api/weekly'); weekly={ enabled:!!s.enabled, rules:Array.isArray(s.rules)?s.rules:[] }; renderWeekly(); }
+
 loadVer();
 setInterval(()=>{ $('#clock').textContent=new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}); }, 1000);
-loadSched();
+loadSched().then(loadWeekly);
 setInterval(async()=>{ renderSchedStatus(await api('/api/schedule')); }, 30000);
+setInterval(()=>{ if(weekly.rules.length) renderWeekly(); }, 30000);
 setInterval(load, 60000);
 </script>
 </body>

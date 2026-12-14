@@ -18,9 +18,10 @@ function loadSched() {
     if (!s.savedTemps) s.savedTemps = {};
     if (!s.notify) s.notify = { enabled: false, thresholdMin: 30, repeatMin: 30 };
     if (!s.autoStop) s.autoStop = { enabled: false, hour: 7 };
+    if (!s.weekly) s.weekly = { enabled: false, rules: [] };
     return s;
   } catch {
-    return { enabled: false, intervalMin: 240, durationMin: 20, offset: 2, orders: [], anchor: 0, phase: 'idle', savedTemps: {}, notify: { enabled: false, thresholdMin: 30, repeatMin: 30 }, autoStop: { enabled: false, hour: 7 } };
+    return { enabled: false, intervalMin: 240, durationMin: 20, offset: 2, orders: [], anchor: 0, phase: 'idle', savedTemps: {}, notify: { enabled: false, thresholdMin: 30, repeatMin: 30 }, autoStop: { enabled: false, hour: 7 }, weekly: { enabled: false, rules: [] } };
   }
 }
 function saveSched() { fs.writeFileSync(SCHED_FILE, JSON.stringify(sched, null, 2)); }
@@ -63,7 +64,57 @@ async function runOff(orders) {
   }
 }
 
+// ---- 주간(요일·시간) 스케줄 엔진 ----
+const weeklyState = {};     // order -> 'on<offset>' | 'idle' (마지막으로 적용한 상태)
+let weeklyOwned = new Set(); // 지금 주간 스케줄이 관리 중인 방들 (반복예약이 건드리지 않도록)
+const nowMin = (d) => d.getHours() * 60 + d.getMinutes();
+const toMin = (s) => { const [h, m] = String(s || '0:0').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+
+async function weeklyTick() {
+  const w = sched.weekly;
+  if (!w || !w.enabled || !Array.isArray(w.rules) || !w.rules.length) {
+    weeklyOwned = new Set();
+    for (const k of Object.keys(weeklyState)) delete weeklyState[k];
+    return;
+  }
+  const now = new Date();
+  const dow = now.getDay();   // 0=일 .. 6=토
+  const cur = nowMin(now);
+  const covered = new Set();
+  const desired = {};         // order -> offset(가동) 또는 -1(저온 유지)
+  for (const r of w.rules) {
+    if (!Array.isArray(r.orders) || !r.orders.length) continue;
+    if (!Array.isArray(r.days) || !r.days.includes(dow)) continue;
+    const s = toMin(r.start), e = toMin(r.end);
+    const inWin = s === e ? false : (s < e ? (cur >= s && cur < e) : (cur >= s || cur < e));
+    for (const o of r.orders) { covered.add(o); if (!(o in desired)) desired[o] = -1; }
+    if (!inWin) continue;
+    let fire = true;
+    if (r.mode === 'cycle') {
+      let into = cur - s; if (into < 0) into += 1440;
+      const cyc = Math.max(5, parseInt(r.intervalMin, 10) || 240);
+      const du = Math.max(1, parseInt(r.durationMin, 10) || 20);
+      fire = (into % cyc) < du;
+    }
+    if (fire) {
+      const off = Math.max(0, Math.min(5, r.offset == null ? 2 : r.offset));
+      for (const o of r.orders) desired[o] = Math.max(desired[o], off);
+    }
+  }
+  weeklyOwned = covered;
+  for (const o of covered) {
+    const want = desired[o] >= 0 ? 'on' + desired[o] : 'idle';
+    if (weeklyState[o] !== want) {
+      weeklyState[o] = want;
+      if (desired[o] >= 0) await runOn([o], desired[o]);
+      else await runOff([o]);
+    }
+  }
+  for (const k of Object.keys(weeklyState)) if (!covered.has(+k)) delete weeklyState[k];
+}
+
 async function tick() {
+  await weeklyTick().catch((e) => log('weekly err', e.message));
   // 아침 자동 종료: 밤에 켠 예약을 정한 아침 시각에 자동으로 끔
   if (sched.enabled && sched.autoStop && sched.autoStop.enabled && sched.anchor) {
     const d = new Date();
@@ -81,6 +132,9 @@ async function tick() {
     }
   }
   if (!sched.enabled || !sched.orders.length) { sched.phase = 'idle'; return; }
+  // 주간 스케줄이 맡은 방은 제외 (두 엔진이 같은 방을 동시에 건드리지 않도록)
+  const intOrders = sched.orders.filter((o) => !weeklyOwned.has(o));
+  if (!intOrders.length) { sched.phase = 'idle'; return; }
   const now = Date.now();
   const cycle = sched.intervalMin * 60000;
   const dur = sched.durationMin * 60000;
@@ -91,8 +145,8 @@ async function tick() {
   if (wantPhase !== sched.phase) {
     sched.phase = wantPhase;
     saveSched();
-    if (shouldRun) await runOn(sched.orders, sched.offset);
-    else await runOff(sched.orders);
+    if (shouldRun) await runOn(intOrders, sched.offset);
+    else await runOff(intOrders);
   }
 }
 function startEngine() {
@@ -203,6 +257,26 @@ const server = http.createServer(async (req, res) => {
         startEngine();
       }
       return sendJson(res, 200, { ...sched, info: nextCycleInfo() });
+    }
+    if (u.pathname === '/api/weekly') {
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        const rules = (Array.isArray(body.rules) ? body.rules : []).map((r) => ({
+          days: Array.isArray(r.days) ? [...new Set(r.days.map(Number).filter((d) => d >= 0 && d <= 6))] : [],
+          start: /^\d{1,2}:\d{2}$/.test(r.start) ? r.start : '18:00',
+          end: /^\d{1,2}:\d{2}$/.test(r.end) ? r.end : '22:00',
+          orders: Array.isArray(r.orders) ? [...new Set(r.orders.map(Number))] : [],
+          offset: Math.max(0, Math.min(5, parseInt(r.offset, 10) ?? 2)),
+          mode: r.mode === 'cycle' ? 'cycle' : 'cont',
+          intervalMin: Math.max(5, parseInt(r.intervalMin, 10) || 240),
+          durationMin: Math.max(1, parseInt(r.durationMin, 10) || 20),
+        }));
+        sched.weekly = { enabled: !!body.enabled, rules };
+        saveSched();
+        for (const k of Object.keys(weeklyState)) delete weeklyState[k]; // 상태 초기화 후 즉시 재평가
+        startEngine();
+      }
+      return sendJson(res, 200, sched.weekly);
     }
     if (u.pathname === '/api/all' && req.method === 'POST') {
       const { action, temp } = await readBody(req);
