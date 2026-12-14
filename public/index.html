@@ -212,13 +212,13 @@ function zoneCard(z) {
 }
 function timerHtml(z) {
   const left = z.timerOffAt ? Math.max(1, Math.round((z.timerOffAt - Date.now())/60000)) : 0;
-  if (left) return `<span class="tleft">⏱ 약 ${left}분 뒤 꺼짐</span><button class="tcancel" onclick="cancelTimer(${z.order})">취소</button>`;
+  if (left) return `<span class="tleft">⏱ 약 ${left}분 뒤 쉼</span><button class="tcancel" onclick="cancelTimer(${z.order})">취소</button>`;
   return `<select class="tsel" onchange="startTimer(${z.order}, this.value); this.value='';">
-    <option value="">⏱ 가동 후 끄기…</option>
-    <option value="30">30분 뒤 끄기</option>
-    <option value="60">1시간 뒤 끄기</option>
-    <option value="90">1시간 30분 뒤 끄기</option>
-    <option value="120">2시간 뒤 끄기</option>
+    <option value="">⏱ 데우고 쉬기…</option>
+    <option value="30">30분 데우고 쉼</option>
+    <option value="60">1시간 데우고 쉼</option>
+    <option value="90">1시간 30분 데우고 쉼</option>
+    <option value="120">2시간 데우고 쉼</option>
   </select>`;
 }
 
@@ -229,8 +229,8 @@ async function load() {
 }
 
 window.togglePower = async (order, isOn) => { toast('전송중…'); await api('/api/power', { order, on:!isOn }); setTimeout(load, 1200); };
-window.startTimer = async (order, minutes) => { if(!minutes) return; toast('타이머 시작중…'); await api('/api/timer', { order, minutes:+minutes }); toast(`${+minutes}분 뒤 자동으로 꺼져요`); setTimeout(load, 1500); };
-window.cancelTimer = async (order) => { toast('타이머 취소…'); await api('/api/timer', { order, minutes:0 }); toast('타이머 해제, 온도 낮췄어요'); setTimeout(load, 1200); };
+window.startTimer = async (order, minutes) => { if(!minutes) return; toast('타이머 시작중…'); await api('/api/timer', { order, minutes:+minutes }); toast(`${+minutes}분 데우고 쉬어요 (전원 유지)`); setTimeout(load, 1500); };
+window.cancelTimer = async (order) => { toast('타이머 해제…'); await api('/api/timer', { order, minutes:0 }); toast('타이머 해제, 온도 낮췄어요'); setTimeout(load, 1200); };
 window.bump = async (order, d) => {
   const z = zones.find(x=>x.order===order); if(!z) return;
   z.requested = Math.max(10, Math.min(40, z.requested + d));
