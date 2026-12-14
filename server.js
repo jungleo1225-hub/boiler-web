@@ -1,5 +1,7 @@
 // Commax 난방 web app: serves UI + API, runs the repeat scheduler server-side.
 const http = require('http');
+const https = require('https');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
@@ -16,14 +18,15 @@ function loadSched() {
     const s = JSON.parse(fs.readFileSync(SCHED_FILE, 'utf8'));
     if (s.offset == null) s.offset = 2;
     if (!s.savedTemps) s.savedTemps = {};
-    if (!s.notify) s.notify = { enabled: false, thresholdMin: 30, repeatMin: 30, onFire: false };
+    if (!s.notify) s.notify = { enabled: false, thresholdMin: 30, repeatMin: 30, onFire: false, ntfyTopic: '' };
     if (s.notify.onFire == null) s.notify.onFire = false;
+    if (s.notify.ntfyTopic == null) s.notify.ntfyTopic = '';
     if (!s.autoStop) s.autoStop = { enabled: false, hour: 7 };
     if (!s.weekly) s.weekly = { enabled: false, rules: [] };
     if (!s.timers) s.timers = {};
     return s;
   } catch {
-    return { enabled: false, intervalMin: 240, durationMin: 20, offset: 2, orders: [], anchor: 0, phase: 'idle', savedTemps: {}, notify: { enabled: false, thresholdMin: 30, repeatMin: 30, onFire: false }, autoStop: { enabled: false, hour: 7 }, weekly: { enabled: false, rules: [] }, timers: {} };
+    return { enabled: false, intervalMin: 240, durationMin: 20, offset: 2, orders: [], anchor: 0, phase: 'idle', savedTemps: {}, notify: { enabled: false, thresholdMin: 30, repeatMin: 30, onFire: false, ntfyTopic: '' }, autoStop: { enabled: false, hour: 7 }, weekly: { enabled: false, rules: [] }, timers: {} };
   }
 }
 function saveSched() { fs.writeFileSync(SCHED_FILE, JSON.stringify(sched, null, 2)); }
@@ -186,9 +189,23 @@ function startEngine() {
 const onSince = {};     // order -> 켜진 것을 처음 본 시각
 const lastNotify = {};  // order -> 마지막 알림 시각
 let notifyWarned = false;
+function genTopic() { return 'boiler-' + crypto.randomBytes(8).toString('hex'); }
+// ntfy.sh 로 푸시 (JSON 본문이라 한글 제목/내용 OK)
+function pushNtfy(topic, title, message, tags) {
+  const body = Buffer.from(JSON.stringify({ topic, title, message, tags: tags ? [tags] : undefined, priority: 4 }), 'utf8');
+  const req = https.request(
+    { hostname: 'ntfy.sh', path: '/', method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': body.length } },
+    (res) => { res.resume(); }
+  );
+  req.on('error', (e) => { if (!notifyWarned) { notifyWarned = true; log('ntfy 알림 실패:', e.message); } });
+  req.write(body); req.end();
+}
 function sendNotification(title, content, id = 'boiler-on') {
+  const topic = sched.notify && sched.notify.ntfyTopic;
+  if (topic) { pushNtfy(topic, title, content, id === 'boiler-rest' ? 'zzz' : 'fire'); return; }
+  // ntfy 주소가 없을 때만 Termux:API 시도 (fallback)
   execFile('termux-notification', ['--title', title, '--content', content, '--id', id, '--priority', 'high'], (e) => {
-    if (e && !notifyWarned) { notifyWarned = true; log('알림 실패: Termux:API가 필요합니다 (pkg install termux-api + Termux:API 앱).'); }
+    if (e && !notifyWarned) { notifyWarned = true; log('알림 실패: ntfy 주소를 설정하거나 Termux:API를 설치하세요.'); }
   });
 }
 async function monitor() {
@@ -355,10 +372,17 @@ const server = http.createServer(async (req, res) => {
         sched.notify.thresholdMin = Math.max(5, parseInt(body.thresholdMin, 10) || 30);
         sched.notify.repeatMin = Math.max(5, parseInt(body.repeatMin, 10) || 30);
         if (body.onFire != null) sched.notify.onFire = !!body.onFire;
+        if (body.regenTopic) sched.notify.ntfyTopic = genTopic();
         saveSched();
         monitor().catch(() => {});
       }
+      if (!sched.notify.ntfyTopic) { sched.notify.ntfyTopic = genTopic(); saveSched(); } // 최초 1회 주소 생성
       return sendJson(res, 200, sched.notify);
+    }
+    if (u.pathname === '/api/notify-test' && req.method === 'POST') {
+      if (!sched.notify.ntfyTopic) { sched.notify.ntfyTopic = genTopic(); saveSched(); }
+      sendNotification('🔔 테스트 알림', '난방 앱 알림이 잘 와요!', 'boiler-fire');
+      return sendJson(res, 200, { ok: true, topic: sched.notify.ntfyTopic });
     }
     if (u.pathname === '/api/version') {
       return execFile('git', ['-C', __dirname, 'log', '-1', '--format=%h %cd', '--date=format:%m/%d %H:%M'], (e, out) => {

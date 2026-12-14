@@ -173,7 +173,17 @@
     <button id="fireToggle" class="pow off">꺼짐</button>
   </div>
   <div class="muted">예약으로 데우기 시작할 때, 쉬면서 온도 내릴 때 폰 알림을 보내요.</div>
-  <div class="status" id="notifyHint" style="display:none;">⚠️ 알림을 받으려면 폰에 <b>Termux:API</b> 앱 설치 + <b>pkg install termux-api</b> 가 필요해요.</div>
+
+  <label style="margin-top:16px;">📱 ntfy 구독 주소 (이 주소로 알림을 받아요)</label>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <input id="ntfyTopic" readonly value="불러오는 중…" style="flex:1;background:#121a2b;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:9px;font-size:13px;">
+    <button id="ntfyCopy" class="pow on" style="flex:none;">복사</button>
+  </div>
+  <div class="seg" style="margin-top:8px;">
+    <button id="ntfyTest">🔔 테스트 알림</button>
+    <button id="ntfyRegen">주소 새로 만들기</button>
+  </div>
+  <div class="status" id="notifyHint">폰에 <b>ntfy</b> 앱 설치 → 앱에서 <b>＋</b> 눌러 위 주소를 <b>구독(Subscribe)</b> → "테스트 알림"으로 확인하세요. 서버가 <b>ntfy.sh</b>로 알림을 보냅니다.</div>
   </div>
 </div>
 
@@ -322,17 +332,21 @@ window.allOn=async()=>{ toast(`전체 ${warmTemp}도로 데우는 중…`); awai
 let notifyOn=false, thr=30, fireOn=false;
 seg('#thrSeg', v=>{ thr=v; if(notifyOn) saveNotify(); });
 async function saveNotify(){ const s=await api('/api/notify',{enabled:notifyOn, thresholdMin:thr, repeatMin:30, onFire:fireOn}); renderNotify(s); }
+let ntfyTopic='';
 function renderNotify(s){
-  notifyOn=s.enabled; thr=s.thresholdMin; fireOn=!!s.onFire;
+  notifyOn=s.enabled; thr=s.thresholdMin; fireOn=!!s.onFire; ntfyTopic=s.ntfyTopic||'';
   const b=$('#notifyToggle'); b.textContent=notifyOn?'켜짐':'꺼짐'; b.className='pow '+(notifyOn?'on':'off');
   const f=$('#fireToggle'); if(f){ f.textContent=fireOn?'켜짐':'꺼짐'; f.className='pow '+(fireOn?'on':'off'); }
   const anyOn=notifyOn||fireOn;
   { const st=$('#notifyState'); if(st){ st.textContent=anyOn?'켜짐':'꺼짐'; st.className='cstate'+(anyOn?' on':''); } }
   $('#thrSeg').querySelectorAll('button').forEach(x=>x.classList.toggle('sel',+x.dataset.v===thr));
-  $('#notifyHint').style.display=anyOn?'block':'none';
+  { const t=$('#ntfyTopic'); if(t) t.value=ntfyTopic||'(없음)'; }
 }
 $('#notifyToggle').onclick=async()=>{ notifyOn=!notifyOn; await saveNotify(); toast(notifyOn?'깜빡 알림 켜짐':'깜빡 알림 꺼짐'); };
 $('#fireToggle').onclick=async()=>{ fireOn=!fireOn; await saveNotify(); toast(fireOn?'가동·쉼 알림 켜짐':'가동·쉼 알림 꺼짐'); };
+$('#ntfyCopy').onclick=async()=>{ try{ await navigator.clipboard.writeText(ntfyTopic); toast('주소 복사됨: '+ntfyTopic); }catch{ $('#ntfyTopic').select&&$('#ntfyTopic').select(); toast('길게 눌러 복사하세요'); } };
+$('#ntfyTest').onclick=async()=>{ toast('테스트 알림 보냄…'); const r=await api('/api/notify-test',{}); toast('ntfy로 보냈어요. 폰 알림 확인!'); };
+$('#ntfyRegen').onclick=async()=>{ if(!confirm('주소를 새로 만들면 ntfy 앱에서 새 주소로 다시 구독해야 해요. 계속할까요?'))return; const s=await api('/api/notify',{enabled:notifyOn,thresholdMin:thr,repeatMin:30,onFire:fireOn,regenTopic:true}); renderNotify(s); toast('새 주소 생성됨. 앱에서 다시 구독하세요'); };
 api('/api/notify').then(renderNotify);
 
 // ===== 주간 스케줄 =====
