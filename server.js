@@ -226,6 +226,13 @@ function sendNotification(title, content, id = 'boiler-on') {
     if (e && !notifyWarned) { notifyWarned = true; log('알림 실패: ntfy 주소를 설정하거나 Termux:API를 설치하세요.'); }
   });
 }
+// 수동으로 온도를 올리거나 전원을 켜서 '가열 시작'될 때 즉시 알림 (깜빡 알림 켜져 있을 때)
+function notifyHeatStart(zoneName, from, to) {
+  if (sched.notify && sched.notify.enabled) {
+    sendNotification('🔥 가열 시작', `${zoneName} ${from}→${to}℃ 데우기 시작`, 'boiler-fire');
+  }
+}
+
 async function monitor() {
   if (!sched.notify || !sched.notify.enabled) return;
   const all = await commax.listBoilers().catch(() => []);
@@ -338,6 +345,7 @@ const server = http.createServer(async (req, res) => {
         await commax.setBoiler(b, 'temp', target).catch(() => {});
         await sleep(800);
         await commax.setBoiler(b, 'power', true).catch(() => {});
+        if (target > Number(b.current)) notifyHeatStart(b.zoneName, b.current, target);
         sched.timers[o] = Date.now() + m * 60000;
         log(`방 ${o} 타이머 시작: ${m}분 (설정 ${target}℃, 전원 ON)`);
       } else {
@@ -354,6 +362,7 @@ const server = http.createServer(async (req, res) => {
       const b = all.find((x) => x.order === order);
       if (!b) return sendJson(res, 404, { error: 'no zone' });
       const ok = await commax.setBoiler(b, 'power', !!on);
+      if (!!on && Number(b.requested) > Number(b.current)) notifyHeatStart(b.zoneName, b.current, b.requested);
       return sendJson(res, 200, { ok });
     }
     if (u.pathname === '/api/temp' && req.method === 'POST') {
@@ -362,7 +371,9 @@ const server = http.createServer(async (req, res) => {
       const b = all.find((x) => x.order === order);
       if (!b) return sendJson(res, 404, { error: 'no zone' });
       const t = Math.max(10, Math.min(40, parseInt(temp, 10)));
+      const wasHeating = b.power === 'on' && Number(b.requested) > Number(b.current);
       const ok = await commax.setBoiler(b, 'temp', t);
+      if (b.power === 'on' && t > Number(b.current) && !wasHeating) notifyHeatStart(b.zoneName, b.current, t);
       return sendJson(res, 200, { ok, temp: t });
     }
     if (u.pathname === '/api/schedule') {
@@ -412,18 +423,24 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === '/api/all' && req.method === 'POST') {
       const { action, temp } = await readBody(req);
       const rooms = (await commax.listBoilers()).filter((b) => b.order !== 0);
+      const heatMsgs = [];
       for (const b of rooms) {
         if (action === 'on') {
           const t = Math.max(10, Math.min(40, parseInt(temp, 10) || 23));
+          const wasHeating = b.power === 'on' && Number(b.requested) > Number(b.current);
           await commax.setBoiler(b, 'temp', t).catch(() => {});
           await sleep(800);
           await commax.setBoiler(b, 'power', true).catch(() => {});
           log(`${b.zoneName} 전체데우기: ${t}℃ 켜짐`);
+          if (t > Number(b.current) && !wasHeating) heatMsgs.push(`${b.zoneName} ${b.current}→${t}℃`);
         } else {
           await commax.setBoiler(b, 'power', false).catch(() => {});
           log(`${b.zoneName} 전체끄기`);
         }
         await sleep(300);
+      }
+      if (heatMsgs.length && sched.notify && sched.notify.enabled) {
+        sendNotification('🔥 가열 시작', `${heatMsgs.join(', ')} 데우기 시작`, 'boiler-fire');
       }
       return sendJson(res, 200, { ok: true });
     }
