@@ -52,7 +52,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // 가동 시작: 각 방 현재 온도를 읽어 +offset 도로 올려 보일러가 실제로 돌게 함.
 // 온도를 올리면 전원이 자동으로 켜지지만, 확실히 하려고 전원 ON도 보냄 (마지막 동작=켜짐).
 // 반환: true = 보일러에 연결돼 명령을 적용함 / false = 연결 실패(호출부가 재시도해야 함)
-async function runOn(orders, offset) {
+async function runOn(orders, offset, silent = false) {
   const all = await commax.listBoilers().catch(() => []);
   if (!all.length) return false; // 보일러 연결 안 됨 → 적용 못 함
   const names = [], details = [];
@@ -67,7 +67,7 @@ async function runOn(orders, offset) {
     names.push(b.zoneName); details.push(`${b.zoneName} ${b.current}→${target}℃`);
   }
   saveSched();
-  if (details.length && sched.notify && sched.notify.onFire) {
+  if (!silent && details.length && sched.notify && sched.notify.onFire) {
     sendNotification('🔥 난방 가동 시작', `${details.join(', ')} 데우기 시작`, 'boiler-fire');
   }
   return true;
@@ -77,7 +77,7 @@ async function runOn(orders, offset) {
 // 전원이 켜져 있어 한파 때 동파 방지. (전원 OFF는 수도관 동결 위험이 있어 피함)
 const IDLE_DROP = 2;
 // 반환: true = 적용함 / false = 보일러 연결 실패(재시도 필요)
-async function runOff(orders) {
+async function runOff(orders, silent = false) {
   const all = await commax.listBoilers().catch(() => []);
   if (!all.length) return false; // 보일러 연결 안 됨 → 온도 못 내림, 재시도해야 함
   const names = [], details = [];
@@ -91,7 +91,7 @@ async function runOff(orders) {
     log(`방 ${o} 쉬는 구간: 현재 ${b.current}℃ → 설정 ${target}℃, 전원 유지`);
     names.push(b.zoneName); details.push(`${b.zoneName} ${b.current}→${target}℃`);
   }
-  if (details.length && sched.notify && sched.notify.onFire) {
+  if (!silent && details.length && sched.notify && sched.notify.onFire) {
     sendNotification('💤 난방 온도 낮춤', `${details.join(', ')} 쉬기 (전원 유지)`, 'boiler-rest');
   }
   return true;
@@ -103,7 +103,7 @@ let weeklyOwned = new Set(); // 지금 주간 스케줄이 관리 중인 방들 
 const nowMin = (d) => d.getHours() * 60 + d.getMinutes();
 const toMin = (s) => { const [h, m] = String(s || '0:0').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
 
-async function weeklyTick() {
+async function weeklyTick(silent = false) {
   const w = sched.weekly;
   if (!w || !w.enabled || !Array.isArray(w.rules) || !w.rules.length) {
     weeklyOwned = new Set();
@@ -138,7 +138,7 @@ async function weeklyTick() {
   for (const o of covered) {
     const want = desired[o] >= 0 ? 'on' + desired[o] : 'idle';
     if (weeklyState[o] !== want) {
-      const ok = desired[o] >= 0 ? await runOn([o], desired[o]) : await runOff([o]);
+      const ok = desired[o] >= 0 ? await runOn([o], desired[o], silent) : await runOff([o], silent);
       if (ok) weeklyState[o] = want; // 적용 성공했을 때만 상태 확정 (실패 시 다음 틱 재시도)
     }
   }
@@ -146,13 +146,13 @@ async function weeklyTick() {
 }
 
 // 방별 일회성 타이머: 정해진 시각이 되면 그 방 전원을 끈다 (반복/주간과 별개)
-async function timerTick() {
+async function timerTick(silent = false) {
   if (!sched.timers || !Object.keys(sched.timers).length) return;
   const nowMs = Date.now();
   const due = Object.keys(sched.timers).filter((k) => nowMs >= sched.timers[k]);
   if (!due.length) return;
   for (const k of due) {
-    const ok = await runOff([+k]); // 전원은 유지하고 현재-2도로 낮춤 (동파방지)
+    const ok = await runOff([+k], silent); // 전원은 유지하고 현재-2도로 낮춤 (동파방지)
     if (!ok) continue; // 보일러 연결 안 됨 → 타이머 유지하고 다음 틱 재시도
     log(`방 ${k} 타이머 종료: 현재-${IDLE_DROP}도 (전원 유지)`);
     delete sched.timers[k];
@@ -160,9 +160,11 @@ async function timerTick() {
   saveSched();
 }
 
+let firstTick = true; // 재시작 후 첫 tick 여부
 async function tick() {
-  await weeklyTick().catch((e) => log('weekly err', e.message));
-  await timerTick().catch((e) => log('timer err', e.message));
+  const silent = firstTick; firstTick = false; // 재시작 직후 첫 점검: 보일러 상태만 맞추고 알림은 생략(중복 쉼/가동 알림 방지)
+  await weeklyTick(silent).catch((e) => log('weekly err', e.message));
+  await timerTick(silent).catch((e) => log('timer err', e.message));
   // 아침 자동 종료: 밤에 켠 예약을 정한 아침 시각에 자동으로 끔
   if (sched.enabled && sched.autoStop && sched.autoStop.enabled && sched.anchor) {
     const d = new Date();
@@ -192,7 +194,7 @@ async function tick() {
   if (wantPhase !== sched.phase) {
     // 보일러에 실제로 적용된 뒤에만 phase 를 바꾼다. 실패(연결 안 됨)하면
     // phase 를 그대로 두어 다음 틱(15초 뒤)에 재시도 → 재시작 직후 누락 방지.
-    const ok = shouldRun ? await runOn(intOrders, sched.offset) : await runOff(intOrders);
+    const ok = shouldRun ? await runOn(intOrders, sched.offset, silent) : await runOff(intOrders, silent);
     if (ok) { sched.phase = wantPhase; saveSched(); }
     else log(`전환 보류(${wantPhase}): 보일러 연결 안 됨, 다음 틱 재시도`);
   }
