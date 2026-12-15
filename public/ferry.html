@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>부산→대마도 결항 판정</title>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--ink:#1b2430;--sub:#6b7684;--line:#e3e7ec;--red:#e8202a;--org:#ff5a00;--yel:#f2b705;--grn:#12a150;--blue:#1d5bd8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+header{background:#0b5d8c;color:#fff;padding:16px}
+header h1{margin:0;font-size:20px}
+header p{margin:4px 0 0;font-size:13px;opacity:.85}
+.card{background:var(--card);margin:12px;border-radius:16px;padding:16px;box-shadow:0 1px 3px #0001}
+h2{margin:0 0 4px;font-size:18px}
+.sub{color:var(--sub);font-size:13px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0;font-size:13px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button,input{font:inherit;font-size:15px;border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 12px;min-height:40px;color:var(--ink)}
+button.pri{border-color:var(--blue);color:var(--blue);font-weight:700}
+.trip{background:#eef4ff;border-radius:12px;padding:12px;margin:10px 0;font-size:14px}
+.trip b{color:var(--blue)}
+#chart{overflow-x:auto;margin-top:10px;border-top:1px solid var(--line);padding-top:8px;-webkit-overflow-scrolling:touch}
+#cols{display:flex}
+.axis{flex:none;width:34px;position:sticky;left:0;background:var(--card);z-index:2;font-size:12px;color:var(--sub)}
+.col{flex:none;border-radius:12px;border:2px solid transparent;padding:4px 2px;cursor:pointer}
+.col.sel{background:#eef4ff;border-color:var(--blue)}
+.dh{text-align:center;font-weight:700;height:58px;font-size:15px}
+.dh small{display:block;font-weight:400;color:var(--sub);font-size:13px}
+.dh .me{display:inline-block;background:var(--blue);color:#fff;border-radius:8px;font-size:11px;padding:0 6px}
+.plot{position:relative;height:200px}
+.gl{position:absolute;left:0;right:0;border-top:1px dashed var(--line)}
+.gl.r{border-color:#e8202a88}.gl.o{border-color:#ff5a0066}
+.bars{position:absolute;inset:0;display:flex;justify-content:space-around;align-items:flex-end}
+.slot{position:relative;width:38%;height:100%;display:flex;align-items:flex-end}
+.bar{position:relative;width:100%;border-radius:6px 6px 0 0}
+.bar span{position:absolute;top:-20px;left:50%;transform:translateX(-50%);font:12px ui-monospace,monospace;font-weight:700;white-space:nowrap}
+.dot{position:absolute;left:50%;width:12px;height:12px;margin-left:-6px;margin-bottom:-6px;border-radius:50%;background:var(--blue);border:2.5px solid #fff;box-shadow:0 0 0 1px var(--blue);z-index:1}
+.cells{display:grid;grid-template-columns:1fr 1fr;text-align:center;font:12.5px ui-monospace,monospace;color:#333}
+.cells div{height:24px;line-height:24px;white-space:nowrap}
+.cells .k{font-family:inherit;color:var(--sub)}
+.verdict{text-align:center;margin-top:4px;height:28px}
+.pill{display:inline-block;border-radius:14px;padding:2px 10px;font-size:13px;font-weight:700}
+.axis .cells{display:block}
+.note{font-size:12.5px;color:var(--sub);margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:6px 4px;text-align:center;border-bottom:1px solid var(--line)}
+th{color:var(--sub);font-weight:500;font-size:13px}
+.wx{display:flex;gap:16px;flex-wrap:wrap;margin:8px 0 12px;font-size:14px}
+.wx b{font-size:18px}
+#msg{padding:30px;text-align:center;color:var(--sub)}
+ul{padding-left:18px;margin:6px 0}li{margin:3px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>⛴ 부산 → 대마도(히타카츠) 결항 판정</h1>
+  <p>향후 16일 파고 · 풍속 · 돌풍 · 현지 날씨</p>
+</header>
+
+<div class="card">
+  <div class="row" style="justify-content:space-between">
+    <h2>파고 · 풍속 · 결항 판정</h2>
+    <button id="reload">↻ 새로고침</button>
+  </div>
+  <div class="sub">왼쪽 막대 = 오전(가는 편 08~12시), 오른쪽 막대 = 오후(오는 편 13~18시) · 부산~히타카츠 항로 2지점 중 큰 값</div>
+  <div class="legend">
+    <span><i style="background:linear-gradient(#ff5a00,#12a150)"></i>막대 = 유럽(ECMWF)</span>
+    <span><i style="background:var(--blue);border-radius:50%"></i>점 = 미국(GFS)</span>
+    <span><i style="background:var(--red)"></i>결항 유력</span>
+    <span><i style="background:var(--org)"></i>결항 주의</span>
+    <span><i style="background:var(--yel)"></i>멀미 주의</span>
+    <span><i style="background:var(--grn)"></i>운항 양호</span>
+  </div>
+  <div class="trip" id="trip"></div>
+  <div class="row">
+    <button id="zo">−</button><button id="zi">+</button>
+    <label class="sub">내 배편 <input type="date" id="tripDate"></label>
+    <button class="pri" id="goTrip">내 배편으로</button>
+  </div>
+  <div id="chart"><div id="msg">불러오는 중…</div></div>
+  <div class="note">아래 숫자: 풍속 범위(m/s) · 미국 GFS 파고(m). 38m 소형선은 1.8m 이상 · 돌풍 14.5m/s 이상부터 결항·조기귀항 주의.</div>
+</div>
+
+<div class="card" id="detail"></div>
+
+<div class="card">
+  <h2>📌 예보 출처 및 판정 기준</h2>
+  <ul class="sub">
+    <li>유럽 모델(ECMWF WAM) 파고 — 윈디(Windy)와 같은 모델, Open-Meteo 연동 (약 15일치)</li>
+    <li>미국 모델(GFS Wave) 파고 — 같은 지점 교차 비교용 (16일치)</li>
+    <li>해상 풍속·순간 돌풍 + 히타카츠 현지 기온·강수확률 — Open-Meteo</li>
+    <li>유럽 모델이 없는 날(먼 날짜)은 미국 모델 파고로 판정(막대에 빗금)</li>
+  </ul>
+  <p class="sub">⚠️ 판정은 오전/오후별로 아래 기준 중 하나라도 걸리면 올라갑니다.</p>
+  <ul>
+    <li><b style="color:var(--red)">결항 유력</b> 파고 2.5m↑ / 풍속 14m/s↑ / 돌풍 19m/s↑</li>
+    <li><b style="color:var(--org)">결항 주의</b> 파고 1.8m↑ / 풍속 11.5m/s↑ / 돌풍 14.5m/s↑</li>
+    <li><b style="color:#c99700">멀미 주의</b> 파고 0.6m↑ / 풍속 8m/s↑</li>
+    <li><b style="color:var(--grn)">운항 양호</b> 그 외</li>
+  </ul>
+  <p class="sub">실제 운항 여부는 선사 공지가 최종입니다. 예보 모델 값이라 참고용이에요.</p>
+</div>
+
+<script>
+{
+const PTS = [[34.97,129.18],[34.80,129.35]];   // 부산 앞바다, 대한해협 중간
+const HITA = [34.65,129.48];
+const AM = [8,12], PM = [13,18];
+const TH = {red:{w:2.5,s:14,g:19}, org:{w:1.8,s:11.5,g:14.5}, yel:{w:0.6,s:8}};
+const COL = ['#12a150','#f2b705','#ff5a00','#e8202a'];
+const TXT = ['양호','멀미','주의','결항'];
+const DOW = '일월화수목금토';
+const $ = id => document.getElementById(id);
+let zoom = 1, days = [], sel = null, hourly = null, daily = null;
+
+const ls = (k,v) => { try { if (v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v) } catch(e){} };
+let trip = ls('ferryTrip') || '2027-01-06';
+$('tripDate').value = trip;
+
+const pad = n => String(n).padStart(2,'0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parse = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y,m-1,d) };
+const md = s => { const d = parse(s); return `${d.getMonth()+1}/${d.getDate()}` };
+const dayDiff = (a,b) => Math.round((parse(b)-parse(a))/864e5);
+const f1 = v => v==null ? '-' : v.toFixed(1);
+
+async function getJSON(u){ const r = await fetch(u); if(!r.ok) throw new Error(r.status); return r.json() }
+
+async function load(){
+  $('chart').innerHTML = '<div id="msg">불러오는 중…</div>';
+  const lat = PTS.map(p=>p[0]).join(','), lon = PTS.map(p=>p[1]).join(',');
+  const tz = '&timezone=Asia%2FSeoul&forecast_days=16';
+  try{
+    const [mar, wind, wx] = await Promise.all([
+      getJSON(`https://marine-api.open-meteo.com/v1/marine?latitude=${lat}&longitude=${lon}&hourly=wave_height&models=ecmwf_wam025,ncep_gfswave025${tz}`),
+      getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=wind_speed_10m,wind_gusts_10m&wind_speed_unit=ms${tz}`),
+      getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${HITA[0]}&longitude=${HITA[1]}&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&hourly=temperature_2m,precipitation_probability${tz}`)
+    ]);
+    const M = [].concat(mar), W = [].concat(wind);
+    const time = M[0].hourly.time;
+    const mx = (arrs, i) => { let m = null; for (const a of arrs){ const v = a[i]; if (v!=null && (m==null || v>m)) m = v } return m };
+    hourly = time.map((t,i)=>({
+      t, d:t.slice(0,10), h:+t.slice(11,13),
+      ew: mx(M.map(x=>x.hourly.wave_height_ecmwf_wam025),i),
+      gw: mx(M.map(x=>x.hourly.wave_height_ncep_gfswave025),i),
+      ws: mx(W.map(x=>x.hourly.wind_speed_10m),i),
+      gs: mx(W.map(x=>x.hourly.wind_gusts_10m),i),
+      tp: wx.hourly.temperature_2m[i], pp: wx.hourly.precipitation_probability[i]
+    }));
+    daily = wx.daily;
+    build();
+  }catch(e){
+    $('chart').innerHTML = `<div id="msg">예보를 못 불러왔어요 (${e.message}). 인터넷 연결 확인 후 새로고침.</div>`;
+  }
+}
+
+function slot(d, [a,b]){
+  const hs = hourly.filter(x=>x.d===d && x.h>=a && x.h<=b);
+  const pick = k => hs.map(x=>x[k]).filter(v=>v!=null);
+  const max = k => { const v = pick(k); return v.length ? Math.max(...v) : null };
+  const min = k => { const v = pick(k); return v.length ? Math.min(...v) : null };
+  const ew = max('ew'), gw = max('gw'), smin = min('ws'), smax = max('ws'), g = max('gs');
+  const w = ew ?? gw, fb = ew==null && gw!=null;
+  let lv = 0;
+  if (w!=null || smax!=null){
+    if (w>=TH.red.w || smax>=TH.red.s || g>=TH.red.g) lv = 3;
+    else if (w>=TH.org.w || smax>=TH.org.s || g>=TH.org.g) lv = 2;
+    else if (w>=TH.yel.w || smax>=TH.yel.s) lv = 1;
+  } else lv = -1;
+  return {ew, gw, w, fb, smin, smax, g, lv};
+}
+
+function build(){
+  const ds = [...new Set(hourly.map(x=>x.d))];
+  days = ds.map(d=>{ const am = slot(d,AM), pm = slot(d,PM); return {d, am, pm, lv: Math.max(am.lv, pm.lv)} }).filter(x=>x.lv>=0);
+  if (!sel || !days.find(x=>x.d===sel)) sel = days.find(x=>x.d===trip) ? trip : days[0].d;
+  renderTrip(); renderChart(); renderDetail();
+}
+
+function renderTrip(){
+  const today = ymd(new Date());
+  const left = dayDiff(today, trip);
+  const last = days[days.length-1].d;
+  const tdy = days.find(x=>x.d===trip);
+  const dd = parse(trip);
+  let h = `내 배편 <b>${md(trip)}(${DOW[dd.getDay()]})</b> · ${left>0?`D-${left}`:left===0?'오늘!':'지난 날짜'}<br>`;
+  if (tdy) h += `판정: <span class="pill" style="background:${COL[tdy.lv]}22;color:${COL[tdy.lv]}">● ${TXT[tdy.lv]}</span> · 오전 파고 ${f1(tdy.am.w)}m / 오후 ${f1(tdy.pm.w)}m`;
+  else if (left>0) {
+    const until = left - dayDiff(today,last);
+    h += `아직 예보 범위 밖이에요. 예보는 ${md(last)}까지 → <b>약 ${until}일 뒤(${md(ymd(new Date(parse(trip)-dayDiff(today,last)*864e5)))}쯤)</b>부터 내 배편이 보입니다. 장기예보는 ±1~2m 틀릴 수 있어 출발 3~4일 전 판정이 믿을 만해요.`;
+  }
+  $('trip').innerHTML = h;
+}
+
+function renderChart(){
+  const W = Math.round(118*zoom), H = 200, MAXM = 5, y = m => Math.min(m,MAXM)/MAXM*(H-24);
+  const lines = [1,2,3,4,5].map(m=>`<div class="gl" style="bottom:${y(m)}px"></div>`).join('')
+    + `<div class="gl o" style="bottom:${y(TH.org.w)}px"></div><div class="gl r" style="bottom:${y(TH.red.w)}px"></div>`;
+  const bar = s => {
+    const c = COL[s.lv], hgt = Math.max(y(s.w ?? 0),3);
+    const bg = s.fb ? `repeating-linear-gradient(45deg,${c},${c} 5px,${c}aa 5px,${c}aa 9px)` : c;
+    const dot = s.gw!=null ? `<i class="dot" style="bottom:${y(s.gw)}px"></i>` : '';
+    return `<div class="slot"><div class="bar" style="height:${hgt}px;background:${bg}"><span>${f1(s.w)}</span></div>${dot}</div>`;
+  };
+  const cols = days.map(x=>{
+    const d = parse(x.d), dw = d.getDay();
+    const c = dw===0?'#e8202a':dw===6?'#1d5bd8':'var(--sub)';
+    const ws = s => s.smin==null?'-':`${Math.round(s.smin)}~${Math.round(s.smax)}`;
+    return `<div class="col${x.d===sel?' sel':''}" data-d="${x.d}" style="width:${W}px">
+      <div class="dh">${md(x.d)}<small style="color:${c}">(${DOW[dw]})</small>${x.d===trip?'<span class="me">내 배편</span>':''}</div>
+      <div class="plot">${lines}<div class="bars">
+        ${bar(x.am)}${bar(x.pm)}
+      </div></div>
+      <div class="cells"><div>오전</div><div>오후</div><div>${ws(x.am)}</div><div>${ws(x.pm)}</div><div>${f1(x.am.gw)}</div><div>${f1(x.pm.gw)}</div></div>
+      <div class="verdict"><span class="pill" style="background:${COL[x.lv]}22;color:${COL[x.lv]}">● ${TXT[x.lv]}</span></div>
+    </div>`;
+  }).join('');
+  const axis = `<div class="axis"><div style="height:58px"></div><div class="plot">${[0,1,2,3,4,5].map(m=>`<div style="position:absolute;bottom:${Math.max(y(m)-8,2)}px">${m}m</div>`).join('')}</div>
+    <div class="cells"><div class="k">구분</div><div class="k">풍속</div><div class="k">미국</div></div><div class="verdict k" style="line-height:28px">판정</div></div>`;
+  const ch = $('chart'), sx = ch.scrollLeft;
+  ch.innerHTML = `<div id="cols">${axis}${cols}</div>`;
+  ch.scrollLeft = sx;
+}
+
+function renderDetail(){
+  const x = days.find(v=>v.d===sel); if (!x) return;
+  const d = parse(sel), i = daily.time.indexOf(sel);
+  const hs = hourly.filter(v=>v.d===sel && v.h>=6 && v.h<=20);
+  const lvOf = v => { const w = v.ew ?? v.gw;
+    return (w>=TH.red.w||v.ws>=TH.red.s||v.gs>=TH.red.g)?3:(w>=TH.org.w||v.ws>=TH.org.s||v.gs>=TH.org.g)?2:(w>=TH.yel.w||v.ws>=TH.yel.s)?1:0 };
+  $('detail').innerHTML = `<h2>${md(sel)}(${DOW[d.getDay()]}) 상세 ${sel===trip?'· 내 배편':''}</h2>
+    <div class="wx">
+      <div>오전(가는 편) <span class="pill" style="background:${COL[x.am.lv]}22;color:${COL[x.am.lv]}">${TXT[x.am.lv]}</span></div>
+      <div>오후(오는 편) <span class="pill" style="background:${COL[x.pm.lv]}22;color:${COL[x.pm.lv]}">${TXT[x.pm.lv]}</span></div>
+    </div>
+    ${i>=0?`<div class="wx sub"><div>히타카츠 기온 <b style="color:var(--ink)">${Math.round(daily.temperature_2m_min[i])}~${Math.round(daily.temperature_2m_max[i])}°</b></div><div>강수확률 <b style="color:var(--ink)">${daily.precipitation_probability_max[i] ?? '-'}%</b></div></div>`:''}
+    <table><thead><tr><th>시각</th><th>유럽 파고</th><th>미국 파고</th><th>풍속</th><th>돌풍</th><th>강수</th></tr></thead><tbody>
+    ${hs.map(v=>`<tr style="${(v.h>=AM[0]&&v.h<=AM[1])||(v.h>=PM[0]&&v.h<=PM[1])?'':'opacity:.5'}"><td><span style="color:${COL[lvOf(v)]}">●</span> ${v.h}시</td><td>${f1(v.ew)}</td><td>${f1(v.gw)}</td><td>${f1(v.ws)}</td><td>${f1(v.gs)}</td><td>${v.pp ?? '-'}%</td></tr>`).join('')}
+    </tbody></table>`;
+}
+
+$('chart').addEventListener('click', e=>{ const c = e.target.closest('.col'); if(!c) return; sel = c.dataset.d; renderChart(); renderDetail() });
+$('zi').onclick = ()=>{ zoom = Math.min(zoom*1.25, 2); renderChart() };
+$('zo').onclick = ()=>{ zoom = Math.max(zoom/1.25, .55); renderChart() };
+$('reload').onclick = load;
+$('tripDate').onchange = e=>{ trip = e.target.value; ls('ferryTrip', trip); if (days.length){ if (days.find(x=>x.d===trip)) sel = trip; renderTrip(); renderChart(); renderDetail() } };
+$('goTrip').onclick = ()=>{ const c = document.querySelector(`.col[data-d="${trip}"]`); if (c){ sel = trip; renderChart(); renderDetail(); document.querySelector('.col.sel').scrollIntoView({inline:'center',block:'nearest'}) } else renderTrip() };
+load();
+}
+</script>
+</body>
+</html>
