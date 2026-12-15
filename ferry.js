@@ -26,6 +26,16 @@ const text = (h) => h
   .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;|&quot;/g, "'")
   .split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
 
+const lists = {};
+async function listPage(n) { // 목록은 5분간 재사용 (16일치 한꺼번에 확인할 때)
+  const c = lists[n];
+  if (c && Date.now() - c.at < 5 * 60 * 1000) return c.p;
+  const p = get(`${BASE}/board/list/notice?page=${n}`);
+  lists[n] = { at: Date.now(), p };
+  p.catch(() => delete lists[n]);
+  return p;
+}
+
 async function check(date) { // date: 'YYYY-MM-DD'
   const hit = cache.get(date);
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data;
@@ -34,7 +44,7 @@ async function check(date) { // date: 'YYYY-MM-DD'
   const re = new RegExp(`(?<!\\d)${m}월\\s*${d}일`);
   const found = [];
   for (const page of [1, 2]) {
-    const html = await get(`${BASE}/board/list/notice?page=${page}`);
+    const html = await listPage(page);
     const rx = /view\/notice\?idx=(\d+)[^"]*"[^>]*>\s*<span class="txt">([^<]+)/g;
     let x;
     while ((x = rx.exec(html))) if (re.test(x[2]) && !found.some((f) => f.idx === +x[1])) found.push({ idx: +x[1], title: x[2].trim() });

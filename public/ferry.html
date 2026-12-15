@@ -211,7 +211,7 @@ function renderTrip(){
   const tdy = days.find(x=>x.d===trip);
   const dd = parse(trip);
   let h = `내 배편 <b>${md(trip)}(${DOW[dd.getDay()]}) 씨플라워 09:40</b> · ${left>0?`D-${left}`:left===0?'오늘!':'지난 날짜'}<br>`;
-  if (tdy) h += `판정: <span class="pill" style="background:${COL[tdy.lv]}22;color:${COL[tdy.lv]}">● ${TXT[tdy.lv]}</span> · 오전 파고 ${f1(tdy.am.w)}m / 오후 ${f1(tdy.pm.w)}m`;
+  if (tdy) h += `예측: <span class="pill" style="background:${COL[tdy.lv]}22;color:${COL[tdy.lv]}">● ${TXT[tdy.lv]}</span> · 오전 파고 ${f1(tdy.am.w)}m / 오후 ${f1(tdy.pm.w)}m`;
   else if (left>0) {
     const until = left - dayDiff(today,last);
     h += `아직 예보 범위 밖이에요. 예보는 ${md(last)}까지 → <b>약 ${until}일 뒤(${md(ymd(new Date(parse(trip)-dayDiff(today,last)*864e5)))}쯤)</b>부터 내 배편이 보입니다. 장기예보는 ±1~2m 틀릴 수 있어 출발 3~4일 전 판정이 믿을 만해요.`;
@@ -240,14 +240,23 @@ function renderChart(){
         ${bar(x.am)}${bar(x.pm)}
       </div></div>
       <div class="cells"><div>오전</div><div>오후</div><div>${ws(x.am)}</div><div>${ws(x.pm)}</div><div>${f1(x.am.gw)}</div><div>${f1(x.pm.gw)}</div></div>
-      <div class="verdict"><span class="pill" style="background:${COL[x.lv]}22;color:${COL[x.lv]}">● ${TXT[x.lv]}</span></div>
+      <div class="verdict"><span class="pill" style="background:${COL[x.lv]}22;color:${COL[x.lv]}">예측 ${TXT[x.lv]}</span></div>
+      <div class="verdict" data-real="${x.d}"><span class="pill" style="color:var(--sub)">실제 …</span></div>
     </div>`;
   }).join('');
   const axis = `<div class="axis"><div style="height:58px"></div><div class="plot">${[0,1,2,3,4,5].map(m=>`<div style="position:absolute;bottom:${Math.max(y(m)-8,2)}px">${m}m</div>`).join('')}</div>
-    <div class="cells"><div class="k">구분</div><div class="k">풍속</div><div class="k">미국</div></div><div class="verdict k" style="line-height:28px">판정</div></div>`;
+    <div class="cells"><div class="k">구분</div><div class="k">풍속</div><div class="k">미국</div></div><div class="verdict k" style="line-height:28px">예측</div><div class="verdict k" style="line-height:28px">실제</div></div>`;
   const ch = $('chart'), sx = ch.scrollLeft;
   ch.innerHTML = `<div id="cols">${axis}${cols}</div>`;
   ch.scrollLeft = sx;
+  days.forEach(x => realPill(x.d));
+}
+const RP = {none:['#6b7684','공지없음'], cancel:['#e8202a','결항'], conditional:['#ff5a00','조건부'], changed:['#1d5bd8','시간변경']};
+async function realPill(d){
+  let r; try { r = realCache[d] || (realCache[d] = await getJSON(`/api/ferry?date=${d}`)) } catch(e){ r = null }
+  const el = document.querySelector(`.verdict[data-real="${d}"]`); if (!el) return;
+  const [c,t] = r ? RP[r.status] || RP.none : ['#6b7684','확인불가'];
+  el.innerHTML = `<span class="pill" style="background:${c}18;color:${c};border:1px solid ${c}55">실제 ${t}</span>`;
 }
 
 function renderDetail(){
@@ -258,7 +267,7 @@ function renderDetail(){
     return (w>=TH.red.w||v.ws>=TH.red.s||v.gs>=TH.red.g)?3:(w>=TH.org.w||v.ws>=TH.org.s||v.gs>=TH.org.g)?2:(w>=TH.yel.w||v.ws>=TH.yel.s)?1:0 };
   $('detail').innerHTML = `<h2>${md(sel)}(${DOW[d.getDay()]}) 상세 ${sel===trip?'· 내 배편':''}</h2>
     <div class="wx">
-      <div>오전(가는 편) <span class="pill" style="background:${COL[x.am.lv]}22;color:${COL[x.am.lv]}">${TXT[x.am.lv]}</span></div>
+      <div>예측 · 오전(가는 편) <span class="pill" style="background:${COL[x.am.lv]}22;color:${COL[x.am.lv]}">${TXT[x.am.lv]}</span></div>
       <div>오후(오는 편) <span class="pill" style="background:${COL[x.pm.lv]}22;color:${COL[x.pm.lv]}">${TXT[x.pm.lv]}</span></div>
     </div>
     ${i>=0?`<div class="wx sub"><div>히타카츠 기온 <b style="color:var(--ink)">${Math.round(daily.temperature_2m_min[i])}~${Math.round(daily.temperature_2m_max[i])}°</b></div><div>강수확률 <b style="color:var(--ink)">${daily.precipitation_probability_max[i] ?? '-'}%</b></div></div>`:''}
