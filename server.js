@@ -380,9 +380,13 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST') {
         const body = await readBody(req);
         // 끄기 직전에 가동 중이었다면, 그 방들을 끄고 원래온도 복원
+        const wasEnabled = sched.enabled;
         const wasRunning = sched.enabled && sched.phase === 'running';
         const prevOrders = sched.orders.slice();
         const nextEnabled = !!body.enabled;
+        // 실행 유지 변경: 이미 켜져 있고 계속 켠 채, 주기 기준(anchor)·현재 단계(phase)를 그대로 두고
+        // 간격/가동시간/온도만 바꾼다. 다음 주기부터 새 설정이 적용됨(즉시 재가열·카운트 리셋 없음).
+        const keep = !!body.keepAnchor && wasEnabled && nextEnabled && !!sched.anchor;
         sched.intervalMin = Math.max(5, parseInt(body.intervalMin, 10) || 240);
         sched.durationMin = Math.max(1, parseInt(body.durationMin, 10) || 20);
         sched.offset = Math.max(0, Math.min(5, parseInt(body.offset, 10) ?? 2));
@@ -392,9 +396,13 @@ const server = http.createServer(async (req, res) => {
           await runOff(prevOrders); // 진행 중이던 가동 종료 + 복원 (savedTemps 사용)
         }
         sched.enabled = nextEnabled;
-        sched.anchor = nextEnabled ? Date.now() : 0;
-        sched.phase = 'idle';
-        sched.savedTemps = {};
+        if (keep) {
+          if (!sched.anchor) sched.anchor = Date.now(); // 안전장치(정상적으론 유지)
+        } else {
+          sched.anchor = nextEnabled ? Date.now() : 0;
+          sched.phase = 'idle';
+          sched.savedTemps = {};
+        }
         saveSched();
         startEngine();
       }

@@ -159,6 +159,7 @@
   <div class="chips" id="schedZones"></div>
 
   <button class="save" id="saveBtn">예약 저장하고 켜기</button>
+  <button class="save" id="applyBtn" style="background:#17243f;border-color:var(--on);color:var(--txt);display:none;">⚙️ 변경 적용 (실행 유지)</button>
   <button class="save" id="stopBtn" style="background:#3a2230;border-color:#5a2d3d;color:#ffb3c6;display:none;">예약 끄기</button>
   <div class="status" id="schedStatus" style="display:none;"></div>
   </div>
@@ -407,6 +408,8 @@ async function loadSched() {
 }
 function renderSchedStatus(s) {
   $('#stopBtn').style.display = s.enabled ? 'block':'none';
+  $('#applyBtn').style.display = s.enabled ? 'block':'none';
+  { const sb=$('#saveBtn'); if(sb) sb.textContent = s.enabled ? '🔄 처음부터 새로 시작' : '예약 저장하고 켜기'; }
   { const st=$('#schedState'); if(st){ st.textContent=s.enabled?(s.info&&s.info.running?'가동중':'켜짐'):'꺼짐'; st.className='cstate'+(s.enabled?' on':''); } }
   const el=$('#schedStatus');
   if (s.enabled && s.info) {
@@ -423,6 +426,13 @@ $('#saveBtn').onclick = async () => {
   const s = await api('/api/schedule', { enabled:true, intervalMin:interval, durationMin:dur, offset, autoStopEnabled:autoStopOn, autoStopHour, orders:[...sel] });
   schedEnabled=!!s.enabled; schedAnchor=s.anchor||0; schedDirty=false; updateSchedPreview();
   renderSchedStatus(s); toast('예약 시작! 바로 가동됩니다'); setTimeout(load, 2500);
+};
+$('#applyBtn').onclick = async () => {
+  if (!sel.size) return toast('방을 하나 이상 선택하세요');
+  { const ov=overlapNames(); if(ov.length){ toast(`${ov.join(', ')} 방이 주간 스케줄과 겹쳐요. 선택 해제 후 저장하세요`); return; } }
+  const s = await api('/api/schedule', { enabled:true, keepAnchor:true, intervalMin:interval, durationMin:dur, offset, autoStopEnabled:autoStopOn, autoStopHour, orders:[...sel] });
+  schedEnabled=!!s.enabled; schedAnchor=s.anchor||0; schedDirty=false; updateSchedPreview();
+  renderSchedStatus(s); toast('변경 적용됨 · 실행 그대로 유지'); setTimeout(load, 1500);
 };
 $('#stopBtn').onclick = async () => { const s=await api('/api/schedule',{enabled:false,intervalMin:interval,durationMin:dur,offset,autoStopEnabled:autoStopOn,autoStopHour,orders:[...sel]}); schedEnabled=false; schedAnchor=0; schedDirty=false; updateSchedPreview(); renderSchedStatus(s); toast('예약 꺼짐'); setTimeout(load, 2000); };
 
