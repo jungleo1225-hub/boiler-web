@@ -292,10 +292,10 @@ function timerHtml(z) {
   if (left) return `<span class="tleft">⏱ 약 ${left}분 뒤 쉼</span><button class="tcancel" onclick="cancelTimer(${z.order})">취소</button>`;
   return `<select class="tsel" onchange="startTimer(${z.order}, this.value); this.value='';">
     <option value="">⏱ 데우고 쉬기…</option>
+    <option value="20">20분 데우고 쉼</option>
     <option value="30">30분 데우고 쉼</option>
-    <option value="60">1시간 데우고 쉼</option>
-    <option value="90">1시간 30분 데우고 쉼</option>
-    <option value="120">2시간 데우고 쉼</option>
+    <option value="40">40분 데우고 쉼</option>
+    <option value="50">50분 데우고 쉼</option>
   </select>`;
 }
 
