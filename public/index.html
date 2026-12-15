@@ -130,10 +130,10 @@
 
   <label>얼마나 가동?</label>
   <div class="seg" id="durSeg">
-    <button data-v="10">10분</button>
     <button data-v="20" class="sel">20분</button>
     <button data-v="30">30분</button>
     <button data-v="40">40분</button>
+    <button data-v="50">50분</button>
   </div>
   <div class="status" id="schedPreview" style="margin-top:8px;"></div>
 
@@ -523,7 +523,7 @@ function wRuleHtml(r,i){
   const cyc = r.mode==='cycle' ? `
     <div class="seg" style="margin-top:8px;">
       <select onchange="wSet(${i},'intervalMin',+this.value)">${[60,90,120,180,240,300,360,480,720].map(v=>`<option value="${v}" ${r.intervalMin==v?'selected':''}>${v%60===0?v/60:(v/60).toFixed(1)}시간마다</option>`).join('')}</select>
-      <select onchange="wSet(${i},'durationMin',+this.value)">${[5,10,15,20,30,40,45,60].map(v=>`<option value="${v}" ${r.durationMin==v?'selected':''}>${v}분</option>`).join('')}</select>
+      <select onchange="wSet(${i},'durationMin',+this.value)">${[20,30,40,50].map(v=>`<option value="${v}" ${r.durationMin==v?'selected':''}>${v}분</option>`).join('')}</select>
     </div>
     <div class="status" style="margin-top:8px;">${cycleSummary(r.start,r.end,r.intervalMin,r.durationMin)}</div>` : '';
   const daysLabel = (()=>{ const d=r.days; if(!d.length) return '요일 미선택'; if(d.length===7) return '매일'; if(d.length===5&&[1,2,3,4,5].every(x=>d.includes(x))) return '평일'; if(d.length===2&&d.includes(0)&&d.includes(6)) return '주말'; return d.slice().sort((a,b)=>a-b).map(x=>DOW[x]).join('·'); })();
