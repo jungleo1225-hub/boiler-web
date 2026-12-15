@@ -64,7 +64,7 @@ ul{padding-left:18px;margin:6px 0}li{margin:3px 0}
     <h2>파고 · 풍속 · 결항 판정</h2>
     <button id="reload">↻ 새로고침</button>
   </div>
-  <div class="sub">왼쪽 막대 = 오전(가는 편 08~12시), 오른쪽 막대 = 오후(오는 편 13~18시) · 부산~히타카츠 항로 2지점 중 큰 값</div>
+  <div class="sub">왼쪽 막대 = 오전(가는 편 씨플라워 09:40 출발, 09~11시), 오른쪽 막대 = 오후(오는 편 13~18시) · 부산~히타카츠 항로 2지점 중 큰 값</div>
   <div class="legend">
     <span><i style="background:linear-gradient(#ff5a00,#12a150)"></i>막대 = 유럽(ECMWF)</span>
     <span><i style="background:var(--blue);border-radius:50%"></i>점 = 미국(GFS)</span>
@@ -107,7 +107,32 @@ ul{padding-left:18px;margin:6px 0}li{margin:3px 0}
 {
 const PTS = [[34.97,129.18],[34.80,129.35]];   // 부산 앞바다, 대한해협 중간
 const HITA = [34.65,129.48];
-const AM = [8,12], PM = [13,18];
+const AM = [9,11], PM = [13,18];   // 씨플라워 부산 09:40 → 히타카츠 11:00
+const REAL = {
+  none:       ['#12a150', '✅ 결항·변경 공지 없음', '선사(대아고속해운) 공지에 이 날짜 소식이 없어요. 보통 결항은 전날 오후~당일 아침에 공지됩니다.'],
+  cancel:     ['#e8202a', '⛔ 결항', ''],
+  conditional:['#ff5a00', '⚠️ 조건부 운항', '기상 실황에 따라 결항되거나 출항 후 회항할 수 있어요.'],
+  changed:    ['#1d5bd8', '🕘 운항 일정 변경', '출발 시간이 바뀌었을 수 있어요. 아래 공지 확인!']
+};
+const realCache = {};
+async function real(date, id){
+  const el = () => $(id);
+  if (el()) el().innerHTML = '<span class="sub">🚢 선사 공지 확인 중…</span>';
+  try {
+    const r = realCache[date] || (realCache[date] = await getJSON(`/api/ferry?date=${date}`));
+    const [c, label, tip] = REAL[r.status] || REAL.none;
+    const esc = s => String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]);
+    const list = r.notices.map(n => `<details style="margin-top:6px"><summary style="cursor:pointer">${esc(n.title)}</summary>
+      <div class="sub" style="margin:6px 0 0 12px">${n.body.map(esc).join('<br>')}<br><a href="${esc(n.url)}" target="_blank" rel="noopener">선사 공지 원문 ›</a></div></details>`).join('');
+    const t = new Date(r.checkedAt);
+    if (el()) el().innerHTML = `<div style="border-left:4px solid ${c};padding:6px 10px;background:${c}11;border-radius:6px">
+      <b style="color:${c}">실제 운항(선사 공지): ${label}</b> <span class="sub">· ${pad(t.getHours())}:${pad(t.getMinutes())} 확인</span>
+      ${tip ? `<div class="sub">${tip}</div>` : ''}${list}</div>`;
+  } catch(e) {
+    delete realCache[date];
+    if (el()) el().innerHTML = '<span class="sub">🚢 선사 공지는 보일러 웹앱 서버로 열었을 때만 확인돼요.</span>';
+  }
+}
 const TH = {red:{w:2.5,s:14,g:19}, org:{w:1.8,s:11.5,g:14.5}, yel:{w:0.6,s:8}};
 const COL = ['#12a150','#f2b705','#ff5a00','#e8202a'];
 const TXT = ['양호','멀미','주의','결항'];
@@ -185,13 +210,14 @@ function renderTrip(){
   const last = days[days.length-1].d;
   const tdy = days.find(x=>x.d===trip);
   const dd = parse(trip);
-  let h = `내 배편 <b>${md(trip)}(${DOW[dd.getDay()]})</b> · ${left>0?`D-${left}`:left===0?'오늘!':'지난 날짜'}<br>`;
+  let h = `내 배편 <b>${md(trip)}(${DOW[dd.getDay()]}) 씨플라워 09:40</b> · ${left>0?`D-${left}`:left===0?'오늘!':'지난 날짜'}<br>`;
   if (tdy) h += `판정: <span class="pill" style="background:${COL[tdy.lv]}22;color:${COL[tdy.lv]}">● ${TXT[tdy.lv]}</span> · 오전 파고 ${f1(tdy.am.w)}m / 오후 ${f1(tdy.pm.w)}m`;
   else if (left>0) {
     const until = left - dayDiff(today,last);
     h += `아직 예보 범위 밖이에요. 예보는 ${md(last)}까지 → <b>약 ${until}일 뒤(${md(ymd(new Date(parse(trip)-dayDiff(today,last)*864e5)))}쯤)</b>부터 내 배편이 보입니다. 장기예보는 ±1~2m 틀릴 수 있어 출발 3~4일 전 판정이 믿을 만해요.`;
   }
-  $('trip').innerHTML = h;
+  $('trip').innerHTML = h + '<div id="realTrip" style="margin-top:8px"></div>';
+  real(trip, 'realTrip');
 }
 
 function renderChart(){
@@ -238,7 +264,8 @@ function renderDetail(){
     ${i>=0?`<div class="wx sub"><div>히타카츠 기온 <b style="color:var(--ink)">${Math.round(daily.temperature_2m_min[i])}~${Math.round(daily.temperature_2m_max[i])}°</b></div><div>강수확률 <b style="color:var(--ink)">${daily.precipitation_probability_max[i] ?? '-'}%</b></div></div>`:''}
     <table><thead><tr><th>시각</th><th>유럽 파고</th><th>미국 파고</th><th>풍속</th><th>돌풍</th><th>강수</th></tr></thead><tbody>
     ${hs.map(v=>`<tr style="${(v.h>=AM[0]&&v.h<=AM[1])||(v.h>=PM[0]&&v.h<=PM[1])?'':'opacity:.5'}"><td><span style="color:${COL[lvOf(v)]}">●</span> ${v.h}시</td><td>${f1(v.ew)}</td><td>${f1(v.gw)}</td><td>${f1(v.ws)}</td><td>${f1(v.gs)}</td><td>${v.pp ?? '-'}%</td></tr>`).join('')}
-    </tbody></table>`;
+    </tbody></table><div id="realDay" style="margin-top:12px"></div>`;
+  real(sel, 'realDay');
 }
 
 $('chart').addEventListener('click', e=>{ const c = e.target.closest('.col'); if(!c) return; sel = c.dataset.d; renderChart(); renderDetail() });

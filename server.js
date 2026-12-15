@@ -477,6 +477,11 @@ const server = http.createServer(async (req, res) => {
         if (changed) { log && console.log('업데이트 적용, 재시작합니다…'); setTimeout(() => process.exit(0), 600); }
       });
     }
+    if (u.pathname === '/api/ferry') { // 씨플라워 선사 공지에서 해당 날짜 결항/변경 확인
+      const d = u.searchParams.get('date') || '';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return sendJson(res, 400, { error: 'date=YYYY-MM-DD' });
+      return require('./ferry').check(d).then((r) => sendJson(res, 200, r), (e) => sendJson(res, 502, { error: e.message }));
+    }
     // static files
     let f = u.pathname === '/' ? '/index.html' : u.pathname;
     const fp = path.join(__dirname, 'public', path.normalize(f).replace(/^(\.\.[\/\\])+/, ''));
