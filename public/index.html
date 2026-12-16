@@ -75,6 +75,14 @@
   .mode.sleep { background:#241f3a; border-color:#3d2e5a; } .mode.sleep b { color:#c6b3ff; }
   .mode.away { background:#20283c; border-color:#33405e; } .mode.away b { color:#bcd0ff; }
   .alloff { width:100%; margin-top:10px; background:#3a2230; border-color:#5a2d3d; color:#ffb3c6; font-weight:600; }
+  .rbtns { display:grid; grid-template-columns:1fr; gap:8px; }
+  .rbtn { display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; padding:13px 14px; border-radius:13px; background:#1c2740; border-color:#33405e; }
+  .rbtn .rt { font-size:15px; font-weight:700; color:var(--txt); }
+  .rbtn .rd { font-size:12px; color:var(--mut); }
+  .rqwrap { margin-top:10px; display:flex; flex-direction:column; gap:6px; }
+  .rq { display:flex; align-items:center; gap:6px; font-size:13px; background:#17233a; border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+  .rq b { color:#bcd0ff; }
+  .rq button { margin-left:auto; padding:4px 10px; font-size:12px; background:#3a2230; border:1px solid #5a2d3d; color:#ffb3c6; border-radius:8px; }
 </style>
 </head>
 <body>
@@ -97,6 +105,12 @@
     <button data-v="26">26도</button>
   </div>
   <button class="alloff" onclick="allOff()">🔌 완전 끄기 (전원 OFF)</button>
+</div>
+
+<div class="card" id="cRoutine">
+  <div class="zone">⚡ 원탭 루틴</div>
+  <div class="muted" style="margin:4px 0 10px;">자주 쓰는 상황을 한 번에. 시각이 있는 루틴은 그 시각에 1회 예약돼요.</div>
+  <div id="routineBox"></div>
 </div>
 
 <div id="zones"></div>
@@ -578,11 +592,44 @@ $('#wSave').onclick=async()=>{
 };
 async function loadWeekly(){ const s=await api('/api/weekly'); weekly={ enabled:!!s.enabled, rules:Array.isArray(s.rules)?s.rules:[] }; renderWeekly(); renderSummary(); }
 
+// ---- 원탭 루틴 ----
+let routineQueue=[];
+const ROUTINES=[
+  { key:'hawon', icon:'🎒', name:'하원모드', rooms:'all', offset:2, durationMin:40, atMin:16*60+30, desc:'집 전체 · 오후 4:30 예약 · 40분 데우고 쉼' },
+  { key:'back',  icon:'🚪', name:'외출복귀', rooms:['거실','안방','이준방'], offset:2, durationMin:40, atMin:null, desc:'거실·안방·이준방 · 지금 바로 · 40분 데우고 쉼' },
+  { key:'play',  icon:'🧸', name:'아침 놀이방', rooms:['놀이방'], offset:2, durationMin:30, atMin:7*60, desc:'놀이방 · 오전 7:00 예약 · 30분 데우고 쉼' },
+];
+function routineOrders(def){
+  if(!zones.length) return [];
+  if(def.rooms==='all') return zones.filter(z=>z.order!==0).map(z=>z.order);
+  return zones.filter(z=>def.rooms.some(nm=>z.zoneName.includes(nm))).map(z=>z.order);
+}
+function fmtWhen(d){ const now=new Date(); const same=d.toDateString()===now.toDateString(); const hh=String(d.getHours()).padStart(2,'0'),mm=String(d.getMinutes()).padStart(2,'0'); return (same?'오늘':'내일')+` ${hh}:${mm}`; }
+function renderRoutines(){
+  const el=$('#routineBox'); if(!el) return;
+  const btns=ROUTINES.map(r=>`<button class="rbtn" onclick="runRoutine('${r.key}')"><span class="rt">${r.icon} ${r.name}</span><span class="rd">${r.desc}</span></button>`).join('');
+  const q=(routineQueue||[]).slice().sort((a,b)=>a.atMs-b.atMs).map(o=>{ const d=new Date(o.atMs); return `<div class="rq">⏰ <b>${o.label}</b> · ${fmtWhen(d)} · ${o.durationMin}분<button onclick="cancelRoutine('${o.id}')">취소</button></div>`; }).join('');
+  el.innerHTML=`<div class="rbtns">${btns}</div>`+(q?`<div class="rqwrap">${q}</div>`:'');
+}
+window.runRoutine=async(key)=>{
+  const def=ROUTINES.find(r=>r.key===key); if(!def) return;
+  const orders=routineOrders(def);
+  if(!orders.length) return toast('해당 방을 찾을 수 없어요');
+  const s=await api('/api/routine',{ orders, offset:def.offset, durationMin:def.durationMin, atMin:def.atMin, label:def.name });
+  if(s&&s.scheduled){ const d=new Date(s.atMs); toast(`${def.name} · ${fmtWhen(d)} ${def.durationMin}분 예약됨`); }
+  else if(s&&s.immediate){ toast(`${def.name} · 지금 ${def.durationMin}분 데우기 시작`); }
+  else { toast('실행 실패 (보일러 연결 확인)'); }
+  await refreshRoutines(); setTimeout(load,1800);
+};
+window.cancelRoutine=async(id)=>{ const s=await api('/api/routine',{cancel:id}); routineQueue=(s&&s.oneshots)||[]; renderRoutines(); toast('예약 취소됨'); };
+async function refreshRoutines(){ try{ const s=await api('/api/schedule'); routineQueue=s.oneshots||[]; renderRoutines(); }catch{} }
+
 loadVer();
 setInterval(()=>{ $('#clock').textContent=new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}); updateSchedPreview(); }, 1000);
 loadSched().then(loadWeekly);
 loadUsage();
-setInterval(async()=>{ const s=await api('/api/schedule'); if(!schedDirty){ schedEnabled=!!s.enabled; schedAnchor=s.anchor||0; updateSchedPreview(); } renderSchedStatus(s); }, 30000);
+refreshRoutines();
+setInterval(async()=>{ const s=await api('/api/schedule'); if(!schedDirty){ schedEnabled=!!s.enabled; schedAnchor=s.anchor||0; updateSchedPreview(); } renderSchedStatus(s); routineQueue=s.oneshots||[]; renderRoutines(); }, 30000);
 setInterval(()=>{ if(weekly.rules.length) renderWeekly(); }, 30000);
 setInterval(load, 60000);
 </script>

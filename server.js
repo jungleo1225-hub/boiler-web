@@ -26,9 +26,10 @@ function loadSched() {
     if (!s.weekly) s.weekly = { enabled: false, rules: [] };
     if (!s.timers) s.timers = {};
     if (!s.usage) s.usage = {};
+    if (!Array.isArray(s.oneshots)) s.oneshots = [];
     return s;
   } catch {
-    return { enabled: false, intervalMin: 240, durationMin: 20, offset: 2, orders: [], anchor: 0, phase: 'idle', savedTemps: {}, notify: { enabled: false, thresholdMin: 30, repeatMin: 30, onFire: false, ntfyTopic: '' }, autoStop: { enabled: false, hour: 7 }, weekly: { enabled: false, rules: [] }, timers: {}, usage: {} };
+    return { enabled: false, intervalMin: 240, durationMin: 20, offset: 2, orders: [], anchor: 0, phase: 'idle', savedTemps: {}, notify: { enabled: false, thresholdMin: 30, repeatMin: 30, onFire: false, ntfyTopic: '' }, autoStop: { enabled: false, hour: 7 }, weekly: { enabled: false, rules: [] }, timers: {}, usage: {}, oneshots: [] };
   }
 }
 function saveSched() { fs.writeFileSync(SCHED_FILE, JSON.stringify(sched, null, 2)); }
@@ -160,11 +161,36 @@ async function timerTick(silent = false) {
   saveSched();
 }
 
+// 원탭 루틴: 예약 시각에 1회 가동 → durationMin 뒤 자동 쉼(타이머 재사용)
+async function oneshotTick(silent = false) {
+  if (!Array.isArray(sched.oneshots) || !sched.oneshots.length) return;
+  const now = Date.now();
+  const due = sched.oneshots.filter((r) => now >= r.atMs);
+  if (!due.length) return;
+  let changed = false;
+  for (const r of due) {
+    if (now > r.atMs + 60 * 60000) { // 서버가 꺼져있던 사이 1시간 넘게 지난 예약은 놓침 처리
+      sched.oneshots = sched.oneshots.filter((x) => x.id !== r.id); changed = true;
+      log(`원탭 루틴 '${r.label || ''}' 놓침(서버 꺼져있던 듯) → 건너뜀`);
+      continue;
+    }
+    const ok = await runOn(r.orders, r.offset, silent);
+    if (!ok) continue; // 보일러 연결 실패 → 다음 틱 재시도
+    if (!sched.timers) sched.timers = {};
+    const off = Date.now() + Math.max(1, r.durationMin) * 60000;
+    for (const o of r.orders) sched.timers[o] = off;
+    sched.oneshots = sched.oneshots.filter((x) => x.id !== r.id); changed = true;
+    log(`원탭 루틴 '${r.label || ''}' 가동: 방 ${r.orders.join(',')} +${r.offset}도, ${r.durationMin}분 뒤 쉼`);
+  }
+  if (changed) saveSched();
+}
+
 let firstTick = true; // 재시작 후 첫 tick 여부
 async function tick() {
   const silent = firstTick; firstTick = false; // 재시작 직후 첫 점검: 보일러 상태만 맞추고 알림은 생략(중복 쉼/가동 알림 방지)
   await weeklyTick(silent).catch((e) => log('weekly err', e.message));
   await timerTick(silent).catch((e) => log('timer err', e.message));
+  await oneshotTick(silent).catch((e) => log('oneshot err', e.message));
   // 아침 자동 종료: 밤에 켠 예약을 정한 아침 시각에 자동으로 끔
   if (sched.enabled && sched.autoStop && sched.autoStop.enabled && sched.anchor) {
     const d = new Date();
@@ -357,6 +383,40 @@ const server = http.createServer(async (req, res) => {
       }
       saveSched();
       return sendJson(res, 200, { ok: true, offAt: sched.timers[o] || 0 });
+    }
+    if (u.pathname === '/api/routine' && req.method === 'POST') {
+      const body = await readBody(req);
+      if (body.cancel) {
+        sched.oneshots = (sched.oneshots || []).filter((x) => x.id !== body.cancel);
+        saveSched();
+        return sendJson(res, 200, { ok: true, oneshots: sched.oneshots });
+      }
+      const orders = Array.isArray(body.orders) ? body.orders.map(Number).filter((n) => Number.isFinite(n)) : [];
+      if (!orders.length) return sendJson(res, 400, { error: 'no orders' });
+      const offset = Math.max(0, Math.min(5, parseInt(body.offset, 10) ?? 2));
+      const durationMin = Math.max(1, Math.min(240, parseInt(body.durationMin, 10) || 40));
+      const label = String(body.label || '').slice(0, 20);
+      const atMin = (body.atMin == null || body.atMin === '') ? null : Math.max(0, Math.min(1439, parseInt(body.atMin, 10)));
+      if (atMin == null) { // 즉시 가동
+        const ok = await runOn(orders, offset);
+        if (!ok) return sendJson(res, 502, { error: 'boiler' });
+        if (!sched.timers) sched.timers = {};
+        const off = Date.now() + durationMin * 60000;
+        for (const o of orders) sched.timers[o] = off;
+        saveSched();
+        log(`원탭 루틴 '${label}' 즉시 가동: 방 ${orders.join(',')} +${offset}도, ${durationMin}분`);
+        return sendJson(res, 200, { ok: true, immediate: true, offAt: off });
+      }
+      // 예약: 다음 해당 시각(오늘 안 지났으면 오늘, 지났으면 내일)
+      const nowD = new Date();
+      const at = new Date(nowD); at.setHours(Math.floor(atMin / 60), atMin % 60, 0, 0);
+      if (at.getTime() <= nowD.getTime()) at.setDate(at.getDate() + 1);
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      if (!Array.isArray(sched.oneshots)) sched.oneshots = [];
+      sched.oneshots.push({ id, atMs: at.getTime(), orders, offset, durationMin, label });
+      saveSched();
+      log(`원탭 루틴 '${label}' 예약: ${at.toLocaleString('ko-KR')} 방 ${orders.join(',')} ${durationMin}분`);
+      return sendJson(res, 200, { ok: true, scheduled: true, atMs: at.getTime(), id });
     }
     if (u.pathname === '/api/power' && req.method === 'POST') {
       const { order, on } = await readBody(req);
