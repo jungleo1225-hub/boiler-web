@@ -38,6 +38,7 @@ function soapCall(bodyXml) {
       let data = '';
       res.on('data', (c) => (data += c));
       res.on('end', () => resolve({ status: res.statusCode, body: data }));
+      res.on('error', reject); // 응답 수신 중 연결 끊김(ECONNRESET 등) → 크래시 대신 reject
     });
     req.on('error', reject);
     req.setTimeout(15000, () => req.destroy(new Error('timeout')));

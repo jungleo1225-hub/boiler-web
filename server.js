@@ -46,6 +46,10 @@ function log(...a) {
   } catch { /* 로그 파일 실패는 무시 */ }
 }
 
+// 전역 안전망: 어떤 에러로도 프로세스가 죽지 않게(난방 제어기는 계속 떠 있어야 함). 로그만 남김.
+process.on('uncaughtException', (e) => { try { log('‼️ uncaughtException:', (e && e.stack) || (e && e.message) || String(e)); } catch {} });
+process.on('unhandledRejection', (e) => { try { log('‼️ unhandledRejection:', (e && e.stack) || (e && e.message) || String(e)); } catch {} });
+
 // ---- scheduler engine ----
 let tickTimer = null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -137,11 +141,13 @@ async function weeklyTick(silent = false) {
   }
   weeklyOwned = covered;
   for (const o of covered) {
-    const want = desired[o] >= 0 ? 'on' + desired[o] : 'idle';
-    if (weeklyState[o] !== want) {
-      const ok = desired[o] >= 0 ? await runOn([o], desired[o], silent) : await runOff([o], silent);
-      if (ok) weeklyState[o] = want; // 적용 성공했을 때만 상태 확정 (실패 시 다음 틱 재시도)
-    }
+    try {
+      const want = desired[o] >= 0 ? 'on' + desired[o] : 'idle';
+      if (weeklyState[o] !== want) {
+        const ok = desired[o] >= 0 ? await runOn([o], desired[o], silent) : await runOff([o], silent);
+        if (ok) weeklyState[o] = want; // 적용 성공했을 때만 상태 확정 (실패 시 다음 틱 재시도)
+      }
+    } catch (e) { log('주간 방 처리 실패', o, e.message); } // 한 방 실패가 다른 방을 막지 않게
   }
   for (const k of Object.keys(weeklyState)) if (!covered.has(+k)) delete weeklyState[k];
 }
