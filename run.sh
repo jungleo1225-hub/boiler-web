@@ -3,6 +3,8 @@
 cd "$(dirname "$0")"
 termux-wake-lock 2>/dev/null || true
 while true; do
+  # boot.log 가 너무 커지면(크래시 폭주 등) 잘라서 저장공간 보호 (5MB 초과 시)
+  if [ -f boot.log ] && [ "$(wc -c < boot.log 2>/dev/null || echo 0)" -gt 5000000 ]; then : > boot.log; fi
   node server.js
   echo "서버 종료됨 — 2초 후 재시작…"
   sleep 2
