@@ -431,6 +431,7 @@ const server = http.createServer(async (req, res) => {
       const b = all.find((x) => x.order === order);
       if (!b) return sendJson(res, 404, { error: 'no zone' });
       const ok = await commax.setBoiler(b, 'power', !!on);
+      log(`${b.zoneName} 전원 ${on ? 'ON' : 'OFF'} (손으로 조작)`);
       if (!!on && Number(b.requested) > Number(b.current)) notifyHeatStart(b.zoneName, b.current, b.requested);
       return sendJson(res, 200, { ok });
     }
@@ -442,6 +443,7 @@ const server = http.createServer(async (req, res) => {
       const t = Math.max(10, Math.min(40, parseInt(temp, 10)));
       const wasHeating = b.power === 'on' && Number(b.requested) > Number(b.current);
       const ok = await commax.setBoiler(b, 'temp', t);
+      log(`${b.zoneName} 온도 ${t}℃ 설정 (손으로 조작, 현재 ${b.current}℃)`);
       if (b.power === 'on' && t > Number(b.current) && !wasHeating) notifyHeatStart(b.zoneName, b.current, t);
       return sendJson(res, 200, { ok, temp: t });
     }
@@ -572,6 +574,15 @@ const server = http.createServer(async (req, res) => {
   } catch (e) {
     sendJson(res, 500, { error: e.message });
   }
+});
+
+// 포트 이미 사용 중(중복 실행)이면 스택 도배 대신 한 줄 남기고 조용히 종료 — 다른 인스턴스가 서비스함
+server.on('error', (e) => {
+  if (e && e.code === 'EADDRINUSE') {
+    log(`⚠️ 포트 ${PORT} 이미 사용 중 — 다른 인스턴스가 떠 있어 이 프로세스는 종료합니다.`);
+    process.exit(0);
+  }
+  log('서버 에러:', (e && e.message) || String(e));
 });
 
 server.listen(PORT, () => {
