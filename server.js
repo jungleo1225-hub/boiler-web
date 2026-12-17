@@ -36,7 +36,7 @@ function saveSched() { fs.writeFileSync(SCHED_FILE, JSON.stringify(sched, null, 
 
 function log(...a) {
   const line = new Date().toLocaleString('ko-KR') + ' ' + a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ');
-  console.log(line);
+  // 파일 기록 먼저 (가장 중요). 콘솔은 맨 뒤에서 따로 — stdout 이 깨져도(EPIPE) log() 가 절대 안 터지게.
   try {
     fs.appendFileSync(LOG_FILE, line + '\n');
     if (Math.random() < 0.03) { // 가끔 크기 제한: 200KB 넘으면 뒤쪽 100KB만 유지
@@ -44,6 +44,7 @@ function log(...a) {
       if (st.size > 200000) fs.writeFileSync(LOG_FILE, fs.readFileSync(LOG_FILE, 'utf8').slice(-100000));
     }
   } catch { /* 로그 파일 실패는 무시 */ }
+  try { console.log(line); } catch { /* stdout 깨짐(EPIPE 등) 무시 */ }
 }
 
 // 전역 안전망: 어떤 에러로도 프로세스가 죽지 않게(난방 제어기는 계속 떠 있어야 함). 로그만 남김.
